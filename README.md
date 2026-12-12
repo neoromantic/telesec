@@ -356,7 +356,7 @@ See the [roadmap](docs/ROADMAP.md) and [assistant design](docs/ASSISTANT.md).
 
 ## Requirements
 
-- Hermes Agent 0.21.6 through 1.0.0 (`requires_hermes: ">=0.21.6,<=1.0.0"`; Hermes does not load Telesec outside this range). The newest version run live with Telegram is 0.22.6. 1.0.0, 0.23.3, and 0.23.2 ran in a local gateway against a fake Telegram Bot API with synthetic data, not live Telegram ([record](docs/VERIFY.md#hermes-100-local-gateway-check-2026-12-09)); 0.23.4 to 0.23.6 and 0.23.1 were checked against their source only. Hermes must provide `ctx.register_telegram_handler`, CLI/skill registration, `pre_gateway_dispatch`, `ctx.llm`, and plugin model tasks (`ctx.register_auxiliary_task`, used by dossiers). Catalog validation targets Hermes 0.22.2 and PTB 22.8. Group transcription is built against Hermes 0.22.6. [Compatibility evidence](docs/VERIFY.md).
+- Hermes Agent 0.21.6 through 1.0.2 (`requires_hermes: ">=0.21.6,<=1.0.2"`; Hermes does not load Telesec outside this range). The newest version run live with Telegram is 0.22.6. 1.0.2, 1.0.0, 0.23.3, and 0.23.2 ran in a local gateway against a fake Telegram Bot API with synthetic data, not live Telegram ([record](docs/VERIFY.md#hermes-102-local-gateway-check-2026-12-13)); 1.0.1, 0.23.4 to 0.23.6, and 0.23.1 were checked against their source only. Hermes must provide `ctx.register_telegram_handler`, CLI/skill registration, `pre_gateway_dispatch`, `ctx.llm`, and plugin model tasks (`ctx.register_auxiliary_task`, used by dossiers). Catalog validation targets Hermes 0.22.2 and PTB 22.8. Group transcription is built against Hermes 0.22.6. [Compatibility evidence](docs/VERIFY.md).
 - Python 3.11 or newer.
 - A configured Telegram gateway. The Business features need a Telegram Business connection; [group transcription](#group-transcription) does not.
 - A working Hermes STT provider. Configure it with `hermes setup` or the [`stt` settings](https://hermes-agent.nousresearch.com/docs/user-guide/configuration).
@@ -411,6 +411,15 @@ hermes gateway restart
 hermes plugins remove telesec
 hermes gateway restart
 ```
+
+After a Hermes update past `requires_hermes`, Hermes keeps Telesec installed and enabled but does not load it until a Telesec release accepts the new version. To move to an exact release before the Hermes catalog pins it, stop the gateway and install that release's full commit SHA (on its GitHub release page) in the gateway's profile:
+
+```bash
+hermes plugins install neoromantic/telesec --ref <40-character commit SHA> --force --enable --yes-deps
+hermes plugins list --plain --no-bundled
+```
+
+Hermes scans a commit the catalog has not reviewed and asks you to confirm its caution findings; `--force` gives that confirmation when no terminal can answer, and also replaces the installed copy. A dangerous verdict still blocks. Plugin settings in `config.yaml` and the data under `$HERMES_HOME/data/telesec/` stay as they are. Then start the gateway.
 
 `hermes plugins update` uses the Git remote retained by the installer. Both the old redirected source URL and the canonical repository URL remain supported; do not copy the directory manually if you want supported updates. Hermes core updates and this plugin's updates are independent: the installed plugin persists across a core update, while the command above advances the plugin itself.
 
@@ -641,7 +650,7 @@ hermes telesec telemetry status --format json
 ## Known limitations
 
 - Native Telegram handlers require Hermes's in-process plugin mode; `plugins.isolation: host` cannot pass the Telegram Application to this plugin.
-- STT calls Hermes's internal `tools.transcription_tools.transcribe_audio`. Hermes has backend-registration APIs but no public plugin API to run the configured STT ([NousResearch/hermes-agent#142505](https://github.com/NousResearch/hermes-agent/issues/142505)). This produces a catalog warning. Hermes 0.23.6 moved the module ([NousResearch/hermes-agent#156570](https://github.com/NousResearch/hermes-agent/pull/156570)) and keeps the old name importable for pinned catalog plugins: its plugin guide says "supported through v0.26 and removed no earlier than v0.27.0", and 1.0.0 still has it. Telesec keeps the old name, because the new one is internal too. `requires_hermes` stops at 1.0.0, the newest release Telesec was checked on, so the bound marks the checked range, not a known break. Tracked in [#118](https://github.com/neoromantic/telesec/issues/118); [submission notes](docs/CATALOG_SUBMISSION.md) explain the dependency.
+- STT calls Hermes's internal `tools.transcription_tools.transcribe_audio`. Hermes has backend-registration APIs but no public plugin API to run the configured STT ([NousResearch/hermes-agent#142505](https://github.com/NousResearch/hermes-agent/issues/142505)). This produces a catalog warning. Hermes 0.23.6 moved the module ([NousResearch/hermes-agent#156570](https://github.com/NousResearch/hermes-agent/pull/156570)) and keeps the old name importable for pinned catalog plugins: its plugin guide says "supported through v0.26 and removed no earlier than v0.27.0", and 1.0.2 still has it. Telesec keeps the old name, because the new one is internal too. `requires_hermes` stops at 1.0.2, the newest release Telesec was checked on, so the bound marks the checked range, not a known break. Tracked in [#118](https://github.com/neoromantic/telesec/issues/118); [submission notes](docs/CATALOG_SUBMISSION.md) explain the dependency.
 - History starts when enabled and captures text only; it cannot retrieve old chats, media, or captions. Transcripts posted before 0.17.1 never reached history, and the upgrade does not add them back. Local history preserves deleted text until retention, an erase, or explicit removal.
 - Dossiers need history and a separate opt-in. They cover private contacts (a chat's 📇 Dossier switch skips one) and keep what they learned after retention prunes history. A dossier is a model's summary and can be wrong; correct it with an owner note. Drafts and automatic replies are planned.
 - Attached-audio speech detection is a heuristic; recognized vocals may pass. LLM cleanup can change meaning; the contact may read the raw transcript before cleanup edits it, and a cleaned reply shows Telegram's "edited" mark. The surface is chosen from the raw text: a raw reply stays a reply even when the cleaned text would fit a caption.
