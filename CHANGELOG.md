@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.19.5 - 2026-12-13
+
+- Hermes 1.0.2 support: `requires_hermes` is now `>=0.21.6,<=1.0.2`. Hermes 1.0.1 and 1.0.2 came out after 0.19.4; their loader skips Telesec 0.19.4 because of the old `<=1.0.0` bound, and `hermes plugins install` refuses it. No code changes: a local Hermes 1.0.2 gateway ran two separate made-up profiles, one with a Business connection and one with a listed group, against fake Telegram Bot APIs with synthetic data ([record](docs/VERIFY.md#hermes-102-local-gateway-check-2026-12-13)). It was not run against live Telegram. Hermes 1.0.1 was checked against its source only. Installing a Telesec commit that the catalog has not pinned now asks to confirm the plugin scan's caution findings; see [Update and remove](README.md#update-and-remove). [#118](https://github.com/neoromantic/telesec/issues/118) stays open.
+
 ## 0.19.4 - 2026-12-09
 
 - Hermes 1.0.0 support: `requires_hermes` is now `>=0.21.6,<=1.0.0`. Hermes 1.0.0 came out after 0.19.3, and its loader skipped Telesec 0.19.3 because of the old `<=0.23.3` bound. No code changes: a local Hermes 1.0.0 gateway loaded Telesec and ran the Business and group paths, a restart, and history maintenance against a fake Telegram Bot API with synthetic data ([record](docs/VERIFY.md#hermes-100-local-gateway-check-2026-12-09)). It was not run against live Telegram. Hermes 0.23.4 to 0.23.6, which the range now includes, were checked against their source only. Hermes moved the STT module that Telesec imports (NousResearch/hermes-agent#156570, released in 0.23.6); the old name `tools.transcription_tools` still imports on 1.0.0 through Hermes's alias for pinned catalog plugins, so Telesec keeps the old name. Hermes has no public plugin API to run the configured STT yet (NousResearch/hermes-agent#142505). [#118](https://github.com/neoromantic/telesec/issues/118) stays open.
