@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.19.6 - 2026-12-16
+
+- Hermes 1.0.4 support: `requires_hermes` is now `>=0.21.6,<=1.0.4`. Hermes 1.0.3 and 1.0.4 (the current stable release) came out after 0.19.5; their loader skips Telesec 0.19.5 because of the old `<=1.0.2` bound, and `hermes plugins install` refuses it. No code changes: a local Hermes 1.0.4 gateway ran two separate made-up profiles, one with a Business connection and one with a listed group, against fake Telegram Bot APIs with synthetic data ([record](docs/VERIFY.md#hermes-104-local-gateway-check-2026-12-16)). It was not run against live Telegram. Hermes 1.0.3 was checked against its source only. [#118](https://github.com/neoromantic/telesec/issues/118) stays open.
+
 ## 0.19.5 - 2026-12-13
 
 - Hermes 1.0.2 support: `requires_hermes` is now `>=0.21.6,<=1.0.2`. Hermes 1.0.1 and 1.0.2 came out after 0.19.4; their loader skips Telesec 0.19.4 because of the old `<=1.0.0` bound, and `hermes plugins install` refuses it. No code changes: a local Hermes 1.0.2 gateway ran two separate made-up profiles, one with a Business connection and one with a listed group, against fake Telegram Bot APIs with synthetic data ([record](docs/VERIFY.md#hermes-102-local-gateway-check-2026-12-13)). It was not run against live Telegram. Hermes 1.0.1 was checked against its source only. Installing a Telesec commit that the catalog has not pinned now asks to confirm the plugin scan's caution findings; see [Update and remove](README.md#update-and-remove). [#118](https://github.com/neoromantic/telesec/issues/118) stays open.
