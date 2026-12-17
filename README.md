@@ -6,7 +6,7 @@
 
 **Telesec — Telegram Business secretary for [Hermes](https://github.com/NousResearch/hermes-agent).** Voice messages, round video notes, and conservatively recognized attached audio files become readable text without a full agent turn. Optional correspondence history preserves text, edits, and deletions for contact-based search. In Telegram groups you list, Telesec also transcribes members' recordings and passes spoken requests to the assistant; [group transcription](#group-transcription) needs no Business account.
 
-[Product demonstration and setup](https://telesec.sergeybaus.com). Telesec is a community plugin and is not affiliated with Nous Research.
+[Product demonstration and setup](https://telesec.sergeybaus.com). Telesec is a community plugin and is not affiliated with Nous Research. Something missing, confusing, or broken? [Tell the author](#feedback), even if you found a workaround.
 
 ![Telesec in a Telegram Business chat: a client's 0:34 voice message gets a reply with its transcript as an expandable quote, split into paragraphs and a dash list; the owner's own 5-second voice message gets its transcript appended to its caption as a quote and is marked edited.](docs/images/telesec@2x.png)
 
@@ -608,6 +608,7 @@ Incoming messages, transcripts that do not fit in one caption, messages outside 
 
 ## Privacy and data
 
+- **Feedback.** Sent only by `hermes telesec feedback send`, by a person or, once the person turns agent reports on, the agent: the message, its source and optional category, the Telesec version, and a contact only when the person adds one. Nothing else is attached. See [Feedback](#feedback).
 - **Usage stats.** Off by default. Only when the owner turns them on, in Settings or with `hermes telesec telemetry on`, the plugin sends usage stats to the author through `https://usage.sergeybaus.com` (PostHog): event and feature names from a fixed list, error types, version and OS, and a random install ID, never message content, names, or IDs. See [Usage stats](#usage-stats). No self-updater is included.
 - **Network.** The gateway's Telegram Bot API client downloads media, looks up Business owners, edits captions, sends transcripts/status messages and edits them in place after cleanup, sends deletion alerts to the owner's private chat with the bot, and handles owner-panel buttons. For the owner's `/dossier` it deletes that command and posts the contact's dossier into the same Business chat; when it posts nothing, the reason goes only to the owner's private chat with the bot. For the owner's `/stats` it edits that command into a stats card (`editMessageText` with a rich message), sends the card (`sendRichMessage`, else plain text) or a short notice into the same Business chat when the edit fails, and deletes the command and notice (`deleteBusinessMessages`). STT goes to the backend configured in Hermes, which may be local or external. Optional cleanup sends transcripts through `ctx.llm`; opt-in dossiers send retained private-chat text through the same host facade to their own [model task](#dossier-model), by default Vercel AI Gateway → Google with zero data retention, and Hermes may retry a failed call with its fallback chain or main model. When turned on, the dossier message check calls TypeSafe Jev through Vercel AI Gateway and fact extraction calls Cloudflare Workers AI, both directly over HTTPS. Provider retention and costs follow your selected backend. [Usage stats](#usage-stats) go over HTTPS to `https://usage.sergeybaus.com`. The plugin has no separate credential store and does not read credential files: the message check reads `AI_GATEWAY_API_KEY` and `AI_GATEWAY_BASE_URL`, and fact extraction `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`, through the Hermes secret scope of the active profile, and never stores or logs them.
 - **Local processes.** Attached-audio checks run `ffprobe` for duration and `ffmpeg` for prefix extraction and normalization, using argument lists without a shell. They operate on transient media in the active profile's cache.
@@ -645,6 +646,28 @@ hermes telesec telemetry            # status: on or off, why, and the install ID
 hermes telesec telemetry on
 hermes telesec telemetry off
 hermes telesec telemetry status --format json
+```
+
+## Feedback
+
+Tell the author when Telesec gets in your way: a command or setting you looked for and did not find, docs that misled you, an error, or a workaround, even one that let the task succeed ("there was no date filter, so I exported everything and filtered it myself"). Thanks are welcome too. You need no account; the report goes privately to the author, and you get a receipt ID.
+
+```bash
+hermes telesec feedback send --source human --category friction "I couldn't find how to export one week of history."
+hermes telesec feedback send --source human --category thanks --contact you@example.com "Voice notes are a joy now."
+```
+
+- **What is sent.** Your message, `--source`, an optional `--category` (`friction`, `bug`, `feature`, `thanks`, or `frustration`), the Telesec version, and `--contact` only if you add it because you want an answer. No logs, files, command lines, chat content, or IDs are attached. Feedback is separate from [usage stats](#usage-stats) and is never counted there.
+- **Where it goes.** One HTTPS request to `https://www.sergeybaus.com/api/feedback` with a new `Idempotency-Key` per report. Redirects are never followed. Only an answer with a receipt ID counts as sent.
+- **When it fails.** `Not sent: the receiver refused it` means nothing was stored. `Delivery unconfirmed` (no answer, a timeout, a server error, or an answer without a receipt) means the author may or may not have it; Telesec has already tried twice more with the same key, and the message shows `--key` to repeat it later, so the author gets it at most once. The receiver's own answer is never printed.
+- **Your agent.** Telesec's `feedback` skill asks the Hermes agent to report what it ran into in its own words, labelled `--source agent`, and never to describe your feelings: an agent report has no contact and no `thanks` or `frustration` category. Until you turn agent reports on, the agent only shows you a draft; ask it to send the draft and it goes as yours (`--source human`).
+- **Turning agent reports on and off.** Only you turn them on: run `hermes telesec feedback agent on` in a terminal and type `yes`. It refuses when an agent or a script runs it. `hermes telesec feedback agent off` turns them off again, and the agent may run it when you ask. `hermes telesec feedback agent` shows the state.
+- **Who can send.** In Telegram only the owner can send, from the private chat with the bot. A contact who writes in a Business chat cannot make the agent send feedback, even with `TELESEC_AGENT_ENABLE=1`, and the skill tells the agent never to include Telegram messages, transcripts, names, or chat IDs.
+
+```bash
+hermes telesec feedback agent --format json   # {"agent_reports": false}
+hermes telesec feedback send --source agent --category friction --format json "..."
+# {"sent": true, "id": "..."}, or {"sent": false, "reason": "agent-reports-off" | "refused" | "unconfirmed" | "not-owner", ...}
 ```
 
 ## Known limitations

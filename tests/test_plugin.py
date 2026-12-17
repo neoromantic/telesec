@@ -346,6 +346,7 @@ def test_register_registers_hook_cli_and_skill_when_supported(plugin):
     assert [(name, path) for name, path, _description in skill_registrations] == [
         ("history", plugin._history_support.skill_path()),
         ("dossiers", plugin._dossier_support.skill_path()),
+        ("feedback", plugin._feedback.skill_path()),
     ]
 
 

@@ -1454,7 +1454,7 @@ def test_cli_usage_and_routing(plugin, modes):
     assert excinfo.value.code == 2
 
     assert run_cli(plugin, "mode") == (1, modes.MODE_USAGE)
-    assert run_cli(plugin) == (1, "Usage: hermes telesec <settings|chat|history|stats|dossier|mode|telemetry> ...")
+    assert run_cli(plugin) == (1, "Usage: hermes telesec <settings|chat|history|stats|dossier|mode|telemetry|feedback> ...")
     exit_code, output = run_cli(plugin, "history", "stats")
     assert exit_code == 0
     assert output.startswith("enabled=False")

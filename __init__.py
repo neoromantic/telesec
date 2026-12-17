@@ -84,6 +84,7 @@ from . import chat_settings as _chat_settings
 from . import deletion_alerts as _deletion_alerts
 from . import dossier_panel as _dossier_panel
 from . import dossier_support as _dossier_support
+from . import feedback as _feedback
 from . import global_settings as _global_settings
 from . import group_media as _group_media
 from . import history_support as _history_support
@@ -3645,6 +3646,7 @@ def _setup_cli(subparser: Any) -> None:
     _global_settings.add_settings_parser(subs)
     _chat_settings.add_chat_parser(subs)
     _usage_stats.add_parser(subs)
+    _feedback.add_parser(subs)
 
 
 def _handle_cli(args: Any) -> int:
@@ -3653,6 +3655,8 @@ def _handle_cli(args: Any) -> int:
     command = getattr(args, "telesec_command", None)
     if command == "telemetry":
         return _usage_stats.handle_cli(args)
+    if command == "feedback":  # never counted in usage stats
+        return _feedback.handle_cli(args)
     _usage_stats.before_cli(args)
     # No flush here: setup() registered one at exit, so the command waits at most 0.5 s once, not twice.
     try:
@@ -3670,7 +3674,7 @@ def _dispatch_cli(args: Any, command: str | None) -> int:
     if command == "chat":
         return _chat_settings.handle_chat_cli(args)
     if command is None:
-        print("Usage: hermes telesec <settings|chat|history|stats|dossier|mode|telemetry> ...")
+        print("Usage: hermes telesec <settings|chat|history|stats|dossier|mode|telemetry|feedback> ...")
         return 1
     return _history_support.handle_cli(args)
 
@@ -3837,6 +3841,8 @@ about that chat; use that id as <chat_id> above.
 - Switches for all chats (transcription, history, dossiers, alerts): `hermes telesec settings --format json`; \
 change one only when the user asks: `hermes telesec settings set <feature> on|off`. A bot message that \
 starts with "Telesec settings" or "Настройки Telesec" is about all chats, not one chat.
+- Telesec missing, confusing or failing, even with a workaround that worked: skill `{_PLUGIN_NAME}:feedback` \
+(only drafts until the person runs `feedback agent on`).
 """
 
 
@@ -3941,6 +3947,11 @@ def register(ctx: Any) -> None:
         "dossiers",
         _dossier_support.skill_path(),
         "Telegram Business contact dossiers and owner persona: read, note, refresh and forget.",
+    )
+    ctx.register_skill(
+        "feedback",
+        _feedback.skill_path(),
+        "Tell the Telesec author what was missing, confusing or broken, including workarounds that worked.",
     )
     _register_agent_reference(ctx)
     on_unload = getattr(ctx, "on_unload", None)
