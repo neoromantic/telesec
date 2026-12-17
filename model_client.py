@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 PLUGIN_NAME = "telesec"
 USER_AGENT = "telesec"  # no version: releases bump versions by hand in a fixed list of files
-JEV_MODEL = "typesafe-ai/jev-1.13.0"  # pinned: the alias drifts
+JEV_MODEL = "typesafe-ai/jev-1.16.0"  # pinned: the alias drifts
 DEFAULT_BASE = "https://ai-gateway.vercel.sh"
 KEY_NAME = "AI_GATEWAY_API_KEY"  # existing Hermes secret; read, never stored or logged
 BASE_ENV = "AI_GATEWAY_BASE_URL"  # existing Hermes variable; not a new behaviour switch

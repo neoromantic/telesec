@@ -784,7 +784,7 @@ async def test_a_check_at_the_threshold_lets_the_writer_run(
     (request,) = opener.calls
     assert request["url"] == "https://ai-gateway.vercel.sh/v1/evaluate"
     body = request["body"]
-    assert body["model"] == "typesafe-ai/jev-1.13.0"
+    assert body["model"] == "typesafe-ai/jev-1.16.0"
     assert body["providerOptions"] == {"gateway": {"zeroDataRetention": True, "only": ["typesafe-ai"]}}
     assert body["state"] == {"current_dossier": document,
                              "new_messages": [{"ref": "m13", "at": local(30), "from": "contact",

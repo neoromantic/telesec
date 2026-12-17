@@ -319,7 +319,7 @@ def test_status_model_line_and_warnings_follow_the_task(plug: ModuleType, ds: Mo
     ({**GATEWAY_KEY, "AI_GATEWAY_BASE_URL": "http://gateway.example.test"}, {},
      "Message check: off (AI_GATEWAY_BASE_URL is not https)"),
     (GATEWAY_KEY, {"TELESEC_DOSSIER_PROVIDER": "gemini"}, "Message check: off (writer is not on ai-gateway)"),
-    (GATEWAY_KEY, {}, "Message check: TypeSafe typesafe-ai/jev-1.13.0, on (auto)"),
+    (GATEWAY_KEY, {}, "Message check: TypeSafe typesafe-ai/jev-1.16.0, on (auto)"),
 ])
 def test_status_message_check_variants(plug: ModuleType, ds: ModuleType, monkeypatch: pytest.MonkeyPatch,
                                        secrets: dict[str, str], env: dict[str, str], line: str) -> None:

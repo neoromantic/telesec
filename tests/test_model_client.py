@@ -64,7 +64,7 @@ def jev_reply(update: object = 0.9, promise: object = 0.2, **extra: object) -> t
         "update": {"type": "boolean", "probability": update},
         "promise": {"type": "boolean", "probability": promise},
     }
-    return 200, _json({"model": "typesafe-ai/jev-1.13.0", "answers": answers, **extra})
+    return 200, _json({"model": "typesafe-ai/jev-1.16.0", "answers": answers, **extra})
 
 
 @pytest.fixture(scope="module")
@@ -365,7 +365,7 @@ def test_jev_request_is_pinned_zdr_typesafe_only(mc, scope):
     mc.jev_evaluate(STATE, QUESTIONS, opener=opener)
     call = opener.calls[0]
     assert call["body"] == {
-        "model": "typesafe-ai/jev-1.13.0",
+        "model": "typesafe-ai/jev-1.16.0",
         "state": STATE,
         "questions": QUESTIONS,
         "providerOptions": {"gateway": {"zeroDataRetention": True, "only": ["typesafe-ai"]}},
@@ -461,7 +461,7 @@ def test_jev_logs_and_errors_carry_no_key_state_questions_or_url(mc, scope, capl
     for secret in (GATEWAY_KEY, "Bearer", "Mira", "Мой новый номер", "Does `new_messages`", "gw.example.com", "/v1"):
         assert secret not in text
     assert all(record.exc_info is None for record in caplog.records)
-    assert "model check model=typesafe-ai/jev-1.13.0 status=200" in caplog.text
+    assert "model check model=typesafe-ai/jev-1.16.0 status=200" in caplog.text
     assert "in=1606" in caplog.text
     for kind, status in (("http", "500"), ("bad_response", "None"), ("timeout", "None")):
         assert f"model check failed kind={kind} status={status}" in caplog.text
