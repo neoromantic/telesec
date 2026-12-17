@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The message check now asks TypeSafe Jev 1.16.0 (`typesafe-ai/jev-1.16.0`) instead of Jev 1.13.0. Jev 1.16 is TypeSafe's first long-term support release, supported until at least 16 December 2028. The model ID stays pinned, and the message check stays off by default; turning it on or off works as before. The 0.35 threshold was measured on Jev 1.13.0 ([cost and quality](docs/DOSSIERS.md#cost-and-quality)).
+
 ## 0.19.6 - 2026-12-16
 
 - Hermes 1.0.4 support: `requires_hermes` is now `>=0.21.6,<=1.0.4`. Hermes 1.0.3 and 1.0.4 (the current stable release) came out after 0.19.5; their loader skips Telesec 0.19.5 because of the old `<=1.0.2` bound, and `hermes plugins install` refuses it. No code changes: a local Hermes 1.0.4 gateway ran two separate made-up profiles, one with a Business connection and one with a listed group, against fake Telegram Bot APIs with synthetic data ([record](docs/VERIFY.md#hermes-104-local-gateway-check-2026-12-16)). It was not run against live Telegram. Hermes 1.0.3 was checked against its source only. [#118](https://github.com/neoromantic/telesec/issues/118) stays open.
