@@ -407,7 +407,7 @@ The old dossiers had one release blocker: a retention prune changed the dossier.
 
 The transcript of a deleted voice message is counted, but it is not a blocker: the transcript stays in the chat, so it is live content ([limits](#dossier-in-a-chat)). In this run the old dossiers' post repeated it and the new posts did not, which is chance, not a guarantee. The run itself counted that post as a second blocker for the old dossiers; the row above is recounted without it from the run's summary, which lists each blocker by id.
 
-- **Message check: off by default.** On the busy chats it cut the cost by about 15%, less than the 25% the rule set before the run asked for. It deferred 5 of 13 checks and never held back a burst with a new fact at the 0.35 threshold. This run used Jev 1.13.0 (`typesafe-ai/jev-1.13.0`); the threshold is not measured on Jev 1.16.0 yet. Its own cost was under $0.001 for the whole run. Turn it on with `hermes telesec dossier gate auto`.
+- **Message check: off by default.** On the busy chats it cut the cost by about 15%, less than the 25% the rule set before the run asked for. It deferred 5 of 13 checks and never held back a burst with a new fact at the 0.35 threshold. This run used Jev 1.13.0. On Jev 1.16.0 the same threshold let all 7 informative bursts of 11 made-up checks through and deferred 3 of 4 bursts of small talk ([check](VERIFY.md#jev-1160-message-check-2026-12-17)). Its own cost was under $0.001 for the whole run. Turn it on with `hermes telesec dossier gate auto`.
 - **Reasoning `low`.** Reasoning `high` cost 3.6 times as much with the same recall.
 - The whole run cost $1.52, judge included.
 

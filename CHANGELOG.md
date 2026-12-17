@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- The message check now asks TypeSafe Jev 1.16.0 (`typesafe-ai/jev-1.16.0`) instead of Jev 1.13.0. Jev 1.16 is TypeSafe's first long-term support release, supported until at least 16 December 2028. The model ID stays pinned, and the message check stays off by default; turning it on or off works as before. The 0.35 threshold was measured on Jev 1.13.0 ([cost and quality](docs/DOSSIERS.md#cost-and-quality)).
+## 0.19.7 - 2026-12-17
+
+- The message check now asks TypeSafe Jev 1.16.0 (`typesafe-ai/jev-1.16.0`) instead of Jev 1.13.0. Jev 1.16 is TypeSafe's first long-term support release, supported until at least 16 December 2028. The model ID stays pinned, the 0.35 threshold is unchanged, and the message check stays off by default; turning it on or off works as before. Before release, 11 made-up message checks went to Jev 1.16.0: all 7 informative bursts passed the threshold, and 3 of 4 bursts of small talk were deferred ([check](docs/VERIFY.md#jev-1160-message-check-2026-12-17)).
 
 ## 0.19.6 - 2026-12-16
 

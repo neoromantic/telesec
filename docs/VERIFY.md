@@ -18,6 +18,16 @@ Group checks (`tests/test_group_media.py`, real PTB updates) must show that only
 
 Release check: deploy the tag to the maintainer's running Hermes gateway, restart it, check that the plugin's handlers are wired and the error log has no plugin lines, then run the [controlled live smoke](#controlled-live-smoke). A clean isolated `hermes plugins validate --install-deps` runs only when asked; the plugin may import only the standard library, PTB, and Hermes core dependencies, so a long-running gateway with extra packages cannot hide a missing one.
 
+## Jev 1.16.0 message check: 2026-12-17
+
+0.19.7 moves the message check from `typesafe-ai/jev-1.13.0` to `typesafe-ai/jev-1.16.0`. The 0.35 threshold was chosen on Jev 1.13.0, so the new model got the same made-up inputs before release. The eval's offline run (`--arms v2-gate --scenarios S1,S2,S3 --dry-run`) built 11 message-check requests with the eval's own labels: 7 bursts that should make the writer run and 4 of small talk only, in English and Russian. Each request went once, unchanged, through `model_client.jev_evaluate` to Vercel AI Gateway with zero data retention and `only: ["typesafe-ai"]`. No writer, judge, or other model was called, and no retries.
+
+- **Calls: 11, all answered** by `typesafe-ai/jev-1.16.0` (the response's `model`). No errors. The gateway reported $0.000276 in total, about 1,100 to 1,300 input tokens per call.
+- **Recall at 0.35: 7 of 7.** Every burst that should make the writer run scored 0.99 or 1.0 on at least one question.
+- **Small talk: 3 of 4 deferred** (0.02, 0.16, 0.26). One burst of small talk that ends with "see you next week" scored 0.55 on the update question, so the writer would run: an extra call, not a lost fact.
+- **Threshold unchanged.** Both answers sit far from 0.35 on the bursts that matter; the highest small-talk score below 0.35 was 0.26.
+- **Not covered.** The current dossier in these requests is the offline run's placeholder, not a document a writer produced, so a burst that only repeats what the dossier already says was not tested. One run of 11 requests says nothing about rare cases. The 1.13.0 run of 20 October used real writer documents and is not comparable request by request: it had 13 checks and recall 100% at 0.35, as here. The full live eval was not run.
+
 ## Hermes 1.0.4 local gateway check: 2026-12-16
 
 Hermes `v1.0.4` (`3158e0779add50282a6fa69e16e4eb2a26a9a623`), the stable release since 2026-12-14, is the upper bound since 0.19.6. It ran from the tag's source with its lockfile (Python 3.14, PTB 22.8) as a real `hermes gateway run` in two made-up profiles, each with its own home, state directories, bot, local fake Telegram Bot API, and local fake model endpoint: one with a Business connection and history on, one with a listed group and no Business connection. STT was a command provider that prints a fixed made-up transcript and counts its runs. Nothing reached Telegram or a real model. The plugin code was 0.19.5 with only the bound and version changed.
