@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.20.0 - 2026-12-18
+
+- Feedback to the author: `hermes telesec feedback send` sends a short private note with an optional category and contact, and prints a receipt ID. A refusal says `Not sent`; 429 says the receiver is busy and how long to wait before repeating with the same `--key`; no answer, a timeout, a server error, or an answer without a receipt says `Delivery unconfirmed` and shows the `--key` that repeats the report at most once. Redirects are never followed, and the receiver's answer is never printed. The new `feedback` skill and a line in the agent's Telesec reference ask the Hermes agent to report what was missing, confusing, or broken, including workarounds that worked. The agent sends its own reports only after the person runs `hermes telesec feedback agent on` in a terminal and types `yes`; until then it only drafts, and it cannot turn this on itself. An agent report has no contact and no `thanks` or `frustration` category. In Telegram only the owner can send, from the private chat with the bot, so a Business contact cannot send feedback in the owner's name. Feedback is not counted in usage stats. [Feedback](README.md#feedback).
+
 ## 0.19.7 - 2026-12-17
 
 - The message check now asks TypeSafe Jev 1.16.0 (`typesafe-ai/jev-1.16.0`) instead of Jev 1.13.0. Jev 1.16 is TypeSafe's first long-term support release, supported until at least 16 December 2028. The model ID stays pinned, the 0.35 threshold is unchanged, and the message check stays off by default; turning it on or off works as before. Before release, 11 made-up message checks went to Jev 1.16.0: all 7 informative bursts passed the threshold, and 3 of 4 bursts of small talk were deferred ([check](docs/VERIFY.md#jev-1160-message-check-2026-12-17)).
