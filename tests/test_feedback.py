@@ -121,7 +121,7 @@ def test_an_unconfirmed_delivery_is_retried_with_the_same_key(plugin, receiver):
 
 @pytest.mark.parametrize(("answer", "why"), [
     ((503, {"error": "<b>busy</b>"}, {}), "the receiver answered 503"),
-    ((429, b"slow down", {}), "the receiver answered 429"),
+    ((408, b"slow", {}), "the receiver answered 408"),
     ((200, {"ok": True}, {}), "the receiver answered 200 without a receipt"),
     (("hang", {"id": "late"}, {}), "no answer from the receiver (TimeoutError)"),
 ])
@@ -159,6 +159,36 @@ def test_a_refusal_is_final_and_prints_nothing_from_the_receiver(plugin, receive
     receiver.script = [(422, {}, {})]
     assert run(plugin, "send", "--source", "human", MESSAGE)[1] == {
         "sent": False, "reason": "refused", "error": "the receiver refused it (422)"}
+
+
+def test_busy_waits_for_retry_after_before_the_same_key(plugin, receiver):
+    receiver.script = [(429, {"error": "busy"}, {"Retry-After": "600"})]
+
+    code, text = ttm.run_cli(plugin, "feedback", "send", "--source", "human", MESSAGE)
+
+    (key,) = receiver.keys()  # never retried at once
+    assert (code, text) == (1, ("Not sent: the receiver is busy (429). Wait 600 seconds, then run the same command "
+                               f"again with --key {key}."))
+    receiver.script = [(429, {}, {})]
+    assert run(plugin, "send", "--source", "human", "--key", key, MESSAGE)[1] == {
+        "sent": False, "reason": "busy", "retry_after": 600, "key": key}
+
+
+def test_a_reused_key_says_to_send_without_it(plugin, receiver):
+    receiver.script = [(409, {"error": "key_reused"}, {})]
+
+    code, text = ttm.run_cli(plugin, "feedback", "send", "--source", "human", "--key", str(uuid.uuid4()), MESSAGE)
+
+    assert (code, text) == (1, ("Not sent: the receiver refused it (409). Nothing was stored. This --key belongs to "
+                               "another report: send again without --key."))
+
+
+def test_the_receiver_limits_are_checked_before_sending(plugin, receiver):
+    longest = "😀" * 2000  # 4000 UTF-16 code units, as the receiver counts
+    assert run(plugin, "send", "--source", "human", f"  {longest}  ")[0] == 0
+    assert run(plugin, "send", "--source", "human", longest + "a") == (2, {"sent": False, "reason": "too-long"})
+    assert run(plugin, "send", "--source", "human", "--contact", "x" * 201, MESSAGE)[1]["reason"] == "too-long"
+    assert len(receiver.requests) == 1
 
 
 @pytest.mark.parametrize("code", [301, 302, 307, 308])

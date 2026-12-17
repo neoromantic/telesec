@@ -657,9 +657,9 @@ hermes telesec feedback send --source human --category friction "I couldn't find
 hermes telesec feedback send --source human --category thanks --contact you@example.com "Voice notes are a joy now."
 ```
 
-- **What is sent.** Your message, `--source`, an optional `--category` (`friction`, `bug`, `feature`, `thanks`, or `frustration`), the Telesec version, and `--contact` only if you add it because you want an answer. No logs, files, command lines, chat content, or IDs are attached. Feedback is separate from [usage stats](#usage-stats) and is never counted there.
+- **What is sent.** Your message (up to 4000 characters), `--source`, an optional `--category` (`friction`, `bug`, `feature`, `thanks`, or `frustration`), the Telesec version, and `--contact` (up to 200 characters) only if you add it because you want an answer. No logs, files, command lines, chat content, or IDs are attached. Feedback is separate from [usage stats](#usage-stats) and is never counted there.
 - **Where it goes.** One HTTPS request to `https://www.sergeybaus.com/api/feedback` with a new `Idempotency-Key` per report. Redirects are never followed. Only an answer with a receipt ID counts as sent.
-- **When it fails.** `Not sent: the receiver refused it` means nothing was stored. `Delivery unconfirmed` (no answer, a timeout, a server error, or an answer without a receipt) means the author may or may not have it; Telesec has already tried twice more with the same key, and the message shows `--key` to repeat it later, so the author gets it at most once. The receiver's own answer is never printed.
+- **When it fails.** `Not sent: the receiver refused it` means nothing was stored; after a refusal with 409 the key belongs to another report, so send again without `--key`. `Not sent: the receiver is busy` (429) means nothing was stored yet: wait as long as it says, then repeat with the `--key` it shows. `Delivery unconfirmed` (no answer, a timeout, a server error, or an answer without a receipt) means the author may or may not have it; Telesec has already tried twice more with the same key, and the message shows `--key` to repeat it later, so the author gets it at most once. The receiver's own answer is never printed.
 - **Your agent.** Telesec's `feedback` skill asks the Hermes agent to report what it ran into in its own words, labelled `--source agent`, and never to describe your feelings: an agent report has no contact and no `thanks` or `frustration` category. Until you turn agent reports on, the agent only shows you a draft; ask it to send the draft and it goes as yours (`--source human`).
 - **Turning agent reports on and off.** Only you turn them on: run `hermes telesec feedback agent on` in a terminal and type `yes`. It refuses when an agent or a script runs it. `hermes telesec feedback agent off` turns them off again, and the agent may run it when you ask. `hermes telesec feedback agent` shows the state.
 - **Who can send.** In Telegram only the owner can send, from the private chat with the bot. A contact who writes in a Business chat cannot make the agent send feedback, even with `TELESEC_AGENT_ENABLE=1`, and the skill tells the agent never to include Telegram messages, transcripts, names, or chat IDs.
@@ -667,7 +667,7 @@ hermes telesec feedback send --source human --category thanks --contact you@exam
 ```bash
 hermes telesec feedback agent --format json   # {"agent_reports": false}
 hermes telesec feedback send --source agent --category friction --format json "..."
-# {"sent": true, "id": "..."}, or {"sent": false, "reason": "agent-reports-off" | "refused" | "unconfirmed" | "not-owner", ...}
+# {"sent": true, "id": "..."}, or {"sent": false, "reason": "agent-reports-off" | "refused" | "busy" | "unconfirmed" | "not-owner", ...}
 ```
 
 ## Known limitations

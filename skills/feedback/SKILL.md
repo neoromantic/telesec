@@ -25,7 +25,7 @@ A thank-you is welcome too. Reports go privately to the author. There is no acco
 
 ## What to write
 
-- A short message in your own words: what you tried, what happened, what you did instead.
+- A short message in your own words, up to 4000 characters: what you tried, what happened, what you did instead.
 - Never include Telegram content: no message text, transcripts, dossiers, names, usernames, phone numbers, chat ids or file contents. Describe the situation in general terms ("a voice note in a contact chat").
 - Do not attach prompts, command lines, logs or files.
 - Write as yourself. Say "I could not find a date filter", not "the user was frustrated". Your own report is `friction`, `bug`, `feature` or has no category; `thanks` and `frustration` are only for the user's words, when they expressed them.
@@ -40,4 +40,4 @@ hermes telesec feedback send --source human --category thanks "Voice notes in my
 hermes telesec feedback agent --format json
 ```
 
-Categories (optional): `friction`, `bug`, `feature`, `thanks`, `frustration`. Add `--format json` to read the result: `{"sent": true, "id": "..."}` is a stored report. `{"sent": false, "reason": "..."}` is not: `agent-reports-off` (show the draft), `not-owner`, `refused` (nothing was stored; do not repeat it), or `unconfirmed` (the author may or may not have it). After `unconfirmed`, repeat later with the same words and the printed `--key`, so the author gets it at most once. Tell the user which of these happened; never call an unconfirmed report sent.
+Categories (optional): `friction`, `bug`, `feature`, `thanks`, `frustration`. Add `--format json` to read the result: `{"sent": true, "id": "..."}` is a stored report. `{"sent": false, "reason": "..."}` is not: `agent-reports-off` (show the draft), `not-owner`, `refused` (nothing was stored; do not repeat it), `busy` (wait `retry_after` seconds, then repeat with the printed `--key`), or `unconfirmed` (the author may or may not have it). After `unconfirmed`, repeat later with the same words and the printed `--key`, so the author gets it at most once. Tell the user which of these happened; never call an unconfirmed report sent.

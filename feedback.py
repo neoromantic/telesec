@@ -5,9 +5,10 @@ A short message in the sender's own words goes privately to the author: POST ``E
 report that every retry of it reuses. A 2xx answer with ``{"id": "..."}`` means the report is stored; ``id``
 is the receipt. No account is needed. Redirects are never followed, so the report goes only to ``ENDPOINT``.
 
-Three outcomes: sent (a receipt), refused (the receiver said no: nothing stored), and delivery unconfirmed
-(no answer, a timeout, 408, 425, 429, 5xx, or a 2xx without a receipt: the author may or may not have it,
-and the same ``--key`` repeats it at most once). The receiver's answer is never printed.
+Outcomes: sent (a receipt), refused (the receiver said no: nothing stored), busy (429: nothing stored, wait
+``Retry-After`` before the same ``--key``), and delivery unconfirmed (no answer, a timeout, 408, 425, 5xx, or a
+2xx without a receipt: the author may or may not have it, and the same ``--key`` repeats it at most once).
+The receiver's answer is never printed.
 
 ``source`` is ``human`` when a person asked to send the report (their words, or a draft they approved) and
 ``agent`` when an agent sends its own observation. The agent may do that only after the person runs
@@ -44,6 +45,9 @@ ENDPOINT = "https://www.sergeybaus.com/api/feedback"
 CATEGORIES = ("friction", "bug", "feature", "thanks", "frustration")
 AGENT_CATEGORIES = ("friction", "bug", "feature")  # thanks and frustration are a person's feelings
 SOURCES = ("human", "agent")
+MAX_MESSAGE = 4000  # UTF-16 code units after trimming, as the receiver counts
+MAX_CONTACT = 200
+DEFAULT_RETRY_AFTER = 600
 TIMEOUT = 10.0
 RETRY_DELAYS = (1.0, 3.0)  # then delivery is unconfirmed; the same key makes a later repeat safe
 STATE_FILE = "feedback.json"
@@ -57,9 +61,21 @@ OFF_COMMAND = "hermes telesec feedback agent off"
 class Refused(Exception):
     """The receiver answered that it will not take the report; sending it again changes nothing."""
 
+    def __init__(self, status: int) -> None:
+        super().__init__(f"the receiver refused it ({status})")
+        self.status = status
+
 
 class Unconfirmed(Exception):
     """No receipt: the report may or may not be stored."""
+
+
+class Busy(Exception):
+    """429: not stored; the receiver asks to wait ``retry_after`` seconds before the same key is sent again."""
+
+    def __init__(self, retry_after: int) -> None:
+        super().__init__("the receiver is busy (429)")
+        self.retry_after = retry_after
 
 
 def skill_path() -> Path:
@@ -146,9 +162,11 @@ def _post_once(body: dict[str, str], key: str) -> str:
         with _OPENER.open(request, timeout=TIMEOUT) as response:
             status, raw = response.status, response.read(65536)
     except urllib.error.HTTPError as exc:
-        if exc.code in (408, 425, 429) or exc.code >= 500:
+        if exc.code == 429:
+            raise Busy(_retry_after(exc.headers.get("Retry-After"))) from None
+        if exc.code in (408, 425) or exc.code >= 500:
             raise Unconfirmed(f"the receiver answered {exc.code}") from None
-        raise Refused(f"the receiver refused it ({exc.code})") from None
+        raise Refused(exc.code) from None
     except (urllib.error.URLError, OSError) as exc:  # a timeout too
         raise Unconfirmed(f"no answer from the receiver ({type(exc).__name__})") from None
     try:
@@ -158,6 +176,18 @@ def _post_once(body: dict[str, str], key: str) -> str:
     if not isinstance(receipt, str) or not receipt.strip():
         raise Unconfirmed(f"the receiver answered {status} without a receipt")
     return receipt
+
+
+def _retry_after(value: str | None) -> int:
+    """Seconds from a Retry-After header (seconds only; the receiver sends no dates)."""
+    try:
+        return max(1, int(str(value).strip()))
+    except ValueError:
+        return DEFAULT_RETRY_AFTER
+
+
+def utf16_length(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
 
 
 def send(body: dict[str, str], key: str) -> str:
@@ -205,6 +235,12 @@ def _send(args: argparse.Namespace, as_json: bool) -> int:
     message = sys.stdin.read(65536) if args.message == "-" else args.message
     if not message.strip():
         return _emit(as_json, {"sent": False, "reason": "empty"}, "error: the message is empty", 2)
+    if utf16_length(message.strip()) > MAX_MESSAGE:
+        return _emit(as_json, {"sent": False, "reason": "too-long"},
+                     f"error: the message is longer than {MAX_MESSAGE} characters; shorten it", 2)
+    if args.contact and utf16_length(args.contact.strip()) > MAX_CONTACT:
+        return _emit(as_json, {"sent": False, "reason": "too-long"},
+                     f"error: --contact is longer than {MAX_CONTACT} characters", 2)
     if args.source == "agent" and args.contact:
         return _emit(as_json, {"sent": False, "reason": "contact-from-agent"},
                      "error: --contact is the person's to give; an agent's own observation goes without one", 2)
@@ -230,8 +266,12 @@ def _send(args: argparse.Namespace, as_json: bool) -> int:
     try:
         receipt = send(body, key)
     except Refused as exc:
+        hint = " This --key belongs to another report: send again without --key." if exc.status == 409 else ""
         return _emit(as_json, {"sent": False, "reason": "refused", "error": str(exc)},
-                     f"Not sent: {exc}. Nothing was stored.", 1)
+                     f"Not sent: {exc}. Nothing was stored.{hint}", 1)
+    except Busy as exc:
+        text = (f"Not sent: {exc}. Wait {exc.retry_after} seconds, then run the same command again with --key {key}.")
+        return _emit(as_json, {"sent": False, "reason": "busy", "retry_after": exc.retry_after, "key": key}, text, 1)
     except Unconfirmed as exc:
         text = (f"Delivery unconfirmed: {exc}. The author may or may not have it.\n"
                 f"Run the same command again with --key {key}: the author gets it at most once.")
