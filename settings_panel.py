@@ -80,7 +80,8 @@ STRINGS = {
         "settings.status.retention": "Keep history: {value}",
         "settings.retention.ask": "Keep {value}?",
         "settings.retention.explain": ("Saved messages are deleted a whole month at a time: a month is deleted at "
-                                       "the next cleanup once all of it is older than that."),
+                                       "the next cleanup once all of it is older than that. Dossiers may keep what "
+                                       "they learned from deleted months."),
         "settings.retention.yes": "Keep {value}",
         "settings.retention.cancel": "Cancel",
         "settings.retention.done": "History is kept {value}.",
@@ -124,7 +125,8 @@ STRINGS = {
         "settings.status.retention": "Хранить историю: {value}",
         "settings.retention.ask": "Хранить {value}?",
         "settings.retention.explain": ("Сохранённые сообщения удаляются целыми месяцами: месяц удаляется при "
-                                       "ближайшей очистке, когда весь он старше этого срока."),
+                                       "ближайшей очистке, когда весь он старше этого срока. Сведения из удалённых "
+                                       "месяцев могут остаться в досье."),
         "settings.retention.yes": "Хранить {value}",
         "settings.retention.cancel": "Отмена",
         "settings.retention.done": "История хранится {value}.",
