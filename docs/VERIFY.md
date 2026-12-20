@@ -18,6 +18,14 @@ Group checks (`tests/test_group_media.py`, real PTB updates) must show that only
 
 Release check: deploy the tag to the maintainer's running Hermes gateway, restart it, check that the plugin's handlers are wired and the error log has no plugin lines, then run the [controlled live smoke](#controlled-live-smoke). A clean isolated `hermes plugins validate --install-deps` runs only when asked; the plugin may import only the standard library, PTB, and Hermes core dependencies, so a long-running gateway with extra packages cannot hide a missing one.
 
+## 0.20.1 release and deploy: 2026-12-20
+
+Released as `v0.20.1` (`47a97220b18e821a48bdfe49a3a36a7f6efc6df0`): only the retention text in Settings changed, which now says that dossiers may keep what they learned from deleted months. One gateway on Hermes 1.0.2 got a plugin-only update from 0.20.0 to the exact tag, and the installed pin matched the tag. It restarted once while idle; Hermes was not changed.
+
+- **Startup: pass.** After the restart the plugin was enabled and its native Telegram handlers were wired. Health was ok, and Telegram, the API, and the webhook were connected. In the checked window the log had no new Telesec errors or timeouts and no skipped plugin load, and two cron runs succeeded.
+- **Retention text: pass, offline.** The installed code on Python 3.14.9 and PTB 22.8 rendered the retention picker and the question before a shorter retention in a separate temporary profile with no network, in English and Russian. Both showed the new sentence. The made-up retention stayed 90 days, and an empty profile got no settings file. The question was not confirmed, and no cleanup or erase ran.
+- **Not run.** This checked the rendered text, not a Telegram client. Real settings, consents, and access were not changed.
+
 ## Jev 1.16.0 message check: 2026-12-17
 
 0.19.7 moves the message check from `typesafe-ai/jev-1.13.0` to `typesafe-ai/jev-1.16.0`. The 0.35 threshold was chosen on Jev 1.13.0, so the new model got the same made-up inputs before release. The eval's offline run (`--arms v2-gate --scenarios S1,S2,S3 --dry-run`) built 11 message-check requests with the eval's own labels: 7 bursts that should make the writer run and 4 of small talk only, in English and Russian. Each request went once, unchanged, through `model_client.jev_evaluate` to Vercel AI Gateway with zero data retention and `only: ["typesafe-ai"]`. No writer, judge, or other model was called, and no retries.
