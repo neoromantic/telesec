@@ -617,7 +617,8 @@ def test_retention_row_and_picker(gs, plugin):
     assert rows(panel.render(ctx(plugin)))[2] == [("⏳ Keep history: 90 days ›", "tb:s:0:settings/r")]
     picker = panel.render(ctx(plugin, arg="r"))
     assert picker.text == ("Telesec settings · all chats\n⏳ Keep history: 90 days\nSaved messages are deleted a whole "
-                           "month at a time: a month is deleted at the next cleanup once all of it is older than that.")
+                           "month at a time: a month is deleted at the next cleanup once all of it is older than that. "
+                           "Dossiers may keep what they learned from deleted months.")
     assert rows(picker) == [
         [("Forever", "tb:s:0:settings/r.0"), ("1 year", "tb:s:0:settings/r.365"),
          ("• 90 days", "tb:s:0:settings/r.90"), ("30 days", "tb:s:0:settings/r.30")],
@@ -632,11 +633,13 @@ def test_shorter_retention_asks_first_and_longer_applies_at_once(gs, plugin):
 
     confirm = panel.render(ctx(plugin, arg="r.30"))
     assert confirm.text == ("Keep 30 days?\n\nSaved messages are deleted a whole month at a time: a month is deleted "
-                            "at the next cleanup once all of it is older than that.")
+                            "at the next cleanup once all of it is older than that. Dossiers may keep what they learned "
+                            "from deleted months.")
     assert rows(confirm) == [[("Keep 30 days", "tb:s:0:settings/r.30.yes"), ("Cancel", "tb:s:0:settings")]]
     assert not gs.settings_path().exists() and gs.retention_days() == 0  # asking writes nothing
     ru = panel.render(ctx(plugin, arg="r.365", lang="ru"))
     assert ru.text.startswith("Хранить 1 год?\n\nСохранённые сообщения удаляются целыми месяцами")
+    assert ru.text.endswith("Сведения из удалённых месяцев могут остаться в досье.")
     assert rows(ru) == [[("Хранить 1 год", "tb:s:0:settings/r.365.yes"), ("Отмена", "tb:s:0:settings")]]
 
     done = panel.render(ctx(plugin, arg="r.30.yes"))
