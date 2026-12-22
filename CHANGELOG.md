@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.20.2 - 2026-12-23
+
+- Hermes 1.0.8 support: `requires_hermes` is now `>=0.21.6,<=1.0.8`. Hermes 1.0.5 to 1.0.8 (the current stable release) came out after 0.19.6; because of the old `<=1.0.4` bound they do not load Telesec 0.20.1, and `hermes plugins install` refuses it. No code changes: a local Hermes 1.0.8 gateway ran two separate made-up profiles, one with a Business connection and one with a listed group, against fake Telegram Bot APIs with synthetic data ([record](docs/VERIFY.md#hermes-108-local-gateway-check-2026-12-23)). It was not run against live Telegram. Hermes 1.0.5 to 1.0.7 were checked against their source only. [#118](https://github.com/neoromantic/telesec/issues/118) stays open.
+
 ## 0.20.1 - 2026-12-20
 
 - The history retention picker and the question before a shorter retention now also say that dossiers may keep what they learned from deleted months (English: "Dossiers may keep what they learned from deleted months."; Russian: "Сведения из удалённых месяцев могут остаться в досье."). Only the text changed: retention still deletes whole months and leaves dossiers as they are, and erasing a chat's history still deletes its dossier. [Retention](docs/HISTORY.md#retention-and-removal).
