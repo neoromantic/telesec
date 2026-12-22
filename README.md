@@ -392,6 +392,8 @@ hermes plugins install neoromantic/telesec --enable
 hermes gateway restart
 ```
 
+Hermes scans the plugin, lists caution findings and asks `Install anyway?`, then asks to prepare the Python dependencies. Answer `y` to both to finish. Without a terminal the install stops at the scan; `--force --yes-deps` gives both answers.
+
 Inspect the installation:
 
 ```bash
