@@ -18,6 +18,17 @@ Group checks (`tests/test_group_media.py`, real PTB updates) must show that only
 
 Release check: deploy the tag to the maintainer's running Hermes gateway, restart it, check that the plugin's handlers are wired and the error log has no plugin lines, then run the [controlled live smoke](#controlled-live-smoke). A clean isolated `hermes plugins validate --install-deps` runs only when asked; the plugin may import only the standard library, PTB, and Hermes core dependencies, so a long-running gateway with extra packages cannot hide a missing one.
 
+## Hermes version range check: 2026-12-23
+
+0.20.3 changes `requires_hermes` from `>=0.21.6,<=1.0.8` to `>=0.21.6,<1.1.0`. The plugin code is the same as in 0.20.2. The candidate was installed in a made-up profile with the real `hermes plugins install <repo> --ref <full SHA> --force --enable --yes-deps`. After each install, `hermes telesec settings` showed whether Hermes loads the plugin. Hermes ran from the 1.0.8 source.
+
+Hermes 1.0.9 and 1.1.0 did not exist on this date. Hermes run from source takes its version from the newest git tag, so a temporary local tag on the same 1.0.8 source made it report each of these versions. This checks the version rule, not compatibility with a future release.
+
+- **1.0.8: pass.** Installed, enabled and loaded.
+- **Reported as 1.0.9: pass.** Installed and loaded. As a control, 0.20.2 was refused on it (`requires hermes >=0.21.6,<=1.0.8, running 1.0.9`).
+- **Reported as 1.1.0: refused, as intended.** The install stopped with `requires hermes >=0.21.6,<1.1.0, running 1.1.0`. The copy installed before was skipped at load with the same reason, so `hermes telesec` was not a command.
+- **Not done.** The [1.0.8 gateway check](#hermes-108-local-gateway-check-2026-12-23) was not repeated, because the code did not change. The newest Hermes checked is still 1.0.8. Newer 1.0.x patches are allowed but not checked.
+
 ## 0.20.2 release: 2026-12-23
 
 `v0.20.2` is commit `9b038956cff3c3075aac60077e67893b71938857`. The checks used Hermes 1.0.8 and the same local setup as the record below: made-up profiles, a fake Telegram Bot API and synthetic data.
@@ -28,7 +39,7 @@ Release check: deploy the tag to the maintainer's running Hermes gateway, restar
 
 ## Hermes 1.0.8 local gateway check: 2026-12-23
 
-Hermes `v1.0.8` (`a6a705983d77be85fa50121eb5f7768f4f6c321d`), the stable release since 2026-12-20, is the upper bound since 0.20.2. It ran from the tag's source with its lockfile (Python 3.14.7, PTB 22.8) as a real `hermes gateway run` in two made-up profiles, each with its own home, state directories, bot, local fake Telegram Bot API, and local fake model endpoint: one with a Business connection and history on, one with a listed group and no Business connection. STT was a command provider that prints a fixed made-up transcript and counts its runs. Nothing reached Telegram or a real model. The plugin code was 0.20.1 with only the bound and version changed.
+Hermes `v1.0.8` (`a6a705983d77be85fa50121eb5f7768f4f6c321d`), the stable release since 2026-12-20, was the upper bound in 0.20.2 and is the newest version checked. It ran from the tag's source with its lockfile (Python 3.14.7, PTB 22.8) as a real `hermes gateway run` in two made-up profiles, each with its own home, state directories, bot, local fake Telegram Bot API, and local fake model endpoint: one with a Business connection and history on, one with a listed group and no Business connection. STT was a command provider that prints a fixed made-up transcript and counts its runs. Nothing reached Telegram or a real model. The plugin code was 0.20.1 with only the bound and version changed.
 
 - **The old releases do not install.** On 1.0.8, `hermes plugins install neoromantic/telesec --ref <0.20.1 SHA>` refuses it (`requires hermes >=0.21.6,<=1.0.4, running 1.0.8`). `hermes plugins install telesec` from the catalog, which on this date pins 0.19.5, is refused too (`needs Hermes >=0.21.6,<=1.0.2; this is 1.0.8`).
 - **Install: pass.** `hermes plugins install <repo> --ref <full SHA> --force --enable --yes-deps` put the candidate in both profiles; `hermes plugins list` showed it enabled and pinned.
