@@ -18,6 +18,14 @@ Group checks (`tests/test_group_media.py`, real PTB updates) must show that only
 
 Release check: deploy the tag to the maintainer's running Hermes gateway, restart it, check that the plugin's handlers are wired and the error log has no plugin lines, then run the [controlled live smoke](#controlled-live-smoke). A clean isolated `hermes plugins validate --install-deps` runs only when asked; the plugin may import only the standard library, PTB, and Hermes core dependencies, so a long-running gateway with extra packages cannot hide a missing one.
 
+## 0.20.2 release: 2026-12-23
+
+`v0.20.2` is commit `9b038956cff3c3075aac60077e67893b71938857`. The checks used Hermes 1.0.8 and the same local setup as the record below: made-up profiles, a fake Telegram Bot API and synthetic data.
+
+- **New user install: pass.** In a new profile, `hermes plugins install neoromantic/telesec --enable` in a terminal installed 0.20.2 from `main` and enabled it. The scan gave a caution verdict and asked `Install anyway?`; the answer was `y`, and `y` again for the Python dependencies. Without a terminal the same command stopped at the scan.
+- **Exact tag: pass.** `--ref <v0.20.2 SHA> --force --enable --yes-deps` installed the tag, pinned and enabled. One gateway with it transcribed four recordings: the owner's and a contact's Business voice notes, a passive group voice note, and a group voice note replying to the bot. Each reached STT once and got its cleanup edit; only the last one started an agent turn. The error log had no Telesec lines.
+- **Not done.** 0.20.2 was not deployed to the maintainer's running gateway, and the controlled live smoke was not run.
+
 ## Hermes 1.0.8 local gateway check: 2026-12-23
 
 Hermes `v1.0.8` (`a6a705983d77be85fa50121eb5f7768f4f6c321d`), the stable release since 2026-12-20, is the upper bound since 0.20.2. It ran from the tag's source with its lockfile (Python 3.14.7, PTB 22.8) as a real `hermes gateway run` in two made-up profiles, each with its own home, state directories, bot, local fake Telegram Bot API, and local fake model endpoint: one with a Business connection and history on, one with a listed group and no Business connection. STT was a command provider that prints a fixed made-up transcript and counts its runs. Nothing reached Telegram or a real model. The plugin code was 0.20.1 with only the bound and version changed.
