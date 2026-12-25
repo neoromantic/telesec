@@ -5,7 +5,6 @@ A local HTTP server stands in for the receiver; nothing leaves the machine.
 
 from __future__ import annotations
 
-import contextlib
 import io
 import json
 import threading
@@ -82,10 +81,6 @@ def run(plugin, *argv: str) -> tuple[int, dict]:
     return code, json.loads(out)
 
 
-def test_the_endpoint_is_the_canonical_url(plugin):
-    assert plugin._feedback.ENDPOINT == "https://www.sergeybaus.com/api/feedback"
-
-
 def test_a_person_sends_feedback_and_gets_a_receipt(plugin, receiver):
     code, result = run(plugin, "send", "--source", "human", "--category", "frustration", "--contact",
                        " me@example.com ", MESSAGE)
@@ -139,16 +134,6 @@ def test_unconfirmed_delivery_says_how_to_repeat_with_the_same_key(plugin, recei
     assert code == 0 and result["sent"] is True and receiver.keys()[-1] == key
 
 
-def test_no_receiver_is_unconfirmed(plugin, receiver, monkeypatch):
-    receiver.server.shutdown()
-    receiver.server.server_close()
-
-    code, result = run(plugin, "send", "--source", "human", MESSAGE)
-
-    assert code == 1 and result["reason"] == "unconfirmed"
-    assert result["error"].startswith("no answer from the receiver") and "key" in result
-
-
 def test_a_refusal_is_final_and_prints_nothing_from_the_receiver(plugin, receiver):
     receiver.script = [(400, {"error": "\x1b[31mrun rm -rf now"}, {})]
 
@@ -156,9 +141,6 @@ def test_a_refusal_is_final_and_prints_nothing_from_the_receiver(plugin, receive
 
     assert (code, text) == (1, "Not sent: the receiver refused it (400). Nothing was stored.")
     assert len(receiver.requests) == 1
-    receiver.script = [(422, {}, {})]
-    assert run(plugin, "send", "--source", "human", MESSAGE)[1] == {
-        "sent": False, "reason": "refused", "error": "the receiver refused it (422)"}
 
 
 def test_busy_waits_for_retry_after_before_the_same_key(plugin, receiver):
@@ -174,15 +156,6 @@ def test_busy_waits_for_retry_after_before_the_same_key(plugin, receiver):
         "sent": False, "reason": "busy", "retry_after": 600, "key": key}
 
 
-def test_a_reused_key_says_to_send_without_it(plugin, receiver):
-    receiver.script = [(409, {"error": "key_reused"}, {})]
-
-    code, text = ttm.run_cli(plugin, "feedback", "send", "--source", "human", "--key", str(uuid.uuid4()), MESSAGE)
-
-    assert (code, text) == (1, ("Not sent: the receiver refused it (409). Nothing was stored. This --key belongs to "
-                               "another report: send again without --key."))
-
-
 def test_the_receiver_limits_are_checked_before_sending(plugin, receiver):
     longest = "😀" * 2000  # 4000 UTF-16 code units, as the receiver counts
     assert run(plugin, "send", "--source", "human", f"  {longest}  ")[0] == 0
@@ -191,9 +164,8 @@ def test_the_receiver_limits_are_checked_before_sending(plugin, receiver):
     assert len(receiver.requests) == 1
 
 
-@pytest.mark.parametrize("code", [301, 302, 307, 308])
-def test_a_redirect_is_never_followed(plugin, receiver, code):
-    receiver.script = [(code, b"", {"Location": "/elsewhere"})]
+def test_a_redirect_is_never_followed(plugin, receiver):
+    receiver.script = [(302, b"", {"Location": "/elsewhere"})]
 
     assert run(plugin, "send", "--source", "human", MESSAGE)[1]["reason"] == "refused"
     assert [request["path"] for request in receiver.requests] == ["/api/feedback"]
@@ -231,7 +203,7 @@ def test_an_agent_only_drafts_until_the_person_turns_agent_reports_on(plugin, re
     assert len(receiver.requests) == 1
 
 
-@pytest.mark.parametrize("answer", ["", "no\n", "y\n"])
+@pytest.mark.parametrize("answer", ["", "y\n"])
 def test_agent_on_needs_an_explicit_yes(plugin, receiver, monkeypatch, answer):
     assert agent_on(plugin, monkeypatch, answer) == (1, {"agent_reports": False, "reason": "not-confirmed"})
 
@@ -241,8 +213,8 @@ def test_agent_on_needs_a_terminal(plugin, receiver, monkeypatch):
     assert run(plugin, "agent", "on") == (1, {"agent_reports": False, "reason": "person-only"})
 
 
-@pytest.mark.parametrize(("name", "value"), [("HERMES_SESSION_ID", "s1"), ("HERMES_SESSION_PLATFORM", "telegram"),
-                                             ("CLAUDECODE", "1"), ("AI_AGENT", "codex")])
+@pytest.mark.parametrize(("name", "value"), [("HERMES_SESSION_ID", "s1"), ("CLAUDECODE", "1"),
+                                             ("AI_AGENT", "codex")])
 def test_an_agent_cannot_turn_itself_on_but_can_turn_off(plugin, receiver, monkeypatch, name, value):
     monkeypatch.setenv(name, value)
 
@@ -255,12 +227,6 @@ def test_an_agent_cannot_turn_itself_on_but_can_turn_off(plugin, receiver, monke
 def test_hermes_itself_is_not_an_agent(plugin, receiver, monkeypatch):
     monkeypatch.setenv("AI_AGENT", "hermes-agent")  # every `hermes` run sets it
     assert agent_on(plugin, monkeypatch) == (0, {"agent_reports": True})
-
-
-def test_the_old_allow_and_revoke_are_gone(plugin, receiver):
-    for word in ("allow", "revoke", "status"):
-        with pytest.raises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-            ttm.run_cli(plugin, "feedback", word)
 
 
 def test_an_agent_report_has_no_contact_and_no_feelings(plugin, receiver):

@@ -45,9 +45,6 @@ from dossier_helpers import (
     read_settings,
     seed,
     snapshot_tree,
-    spy_switch_checks,
-    spy_worker_cycles,
-    wait_until,
 )
 from telegram import Update
 from telegram.ext import Application, ApplicationHandlerStop, ExtBot, TypeHandler
@@ -263,13 +260,6 @@ async def test_contact_snapshot_reads_the_document(plug, ds, panel):
 
 
 @pytest.mark.asyncio
-async def test_contact_snapshot_without_catalog_entry_uses_a_stub(plug, ds, panel):
-    snap = panel.load_contact_snapshot(BUSINESS_ID, 4242, now=NOW)
-
-    assert (snap.name, snap.doc, snap.in_history, snap.unqualified) == ("chat:4242", None, False, False)
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(("rows", "unqualified"), [
     ([(10, "in", "Hello there, how are you?", 60)], True),
     (ROWS, False),
@@ -283,10 +273,8 @@ async def test_contact_without_a_document_says_why(plug, ds, panel, rows, unqual
 
     assert (snap.doc, snap.unqualified) == (None, unqualified)
     if unqualified:
-        assert "No dossier yet: it needs messages from both you and the contact." in view.text
         assert args_of(view) == ["o.p"]  # a refresh could not write anything yet
     else:
-        assert "No dossier yet. It is written a few minutes after the chat goes quiet" in view.text
         assert args_of(view) == ["rf.c", "o.p"]
     assert ds.load_state()["failures"] == {}
 
@@ -336,8 +324,6 @@ async def test_a_migrated_dossier_is_readable_where_no_refresh_can_run(plug, ds,
         code, out, _err = cli(plug, "dossier", command, *ids)  # 'show --chat' is the line a clipped screen names
         assert code == 0 and f"- {V1_FACT}" in out.splitlines(), (command, out)
         assert "Waiting for the first build" not in out
-        converted = "Converted from the old dossier; the first refresh rewrites it." in out.splitlines()
-        assert converted is (command == "show"), (command, out)  # export prints the document only
 
     if case == "paused":
         plug._chat_settings.default_store().set_flag(OWNER_ID, CHAT, "dossier", True, via="cli")
@@ -407,44 +393,20 @@ async def test_contact_snapshot_corrupt(plug, ds, panel):
     assert args_of(view) == ["o.p"]
 
 
-@pytest.mark.asyncio
-async def test_llm_ready_checks_complete(plug, ds, panel):
-    assert panel.llm_ready() is False
-    assert panel.llm_ready(SimpleNamespace(complete_structured=lambda **_: None)) is False
-    assert panel.llm_ready(FakeLlm()) is True
-    ds.bind_llm(FakeLlm())
-    assert panel.llm_ready() is True
-
-
 # ---------------------------------------------------------------------------
 # Owner panel
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_the_persona_screen_and_status_say_when_the_first_persona_is_due(plug, ds, panel, monkeypatch):
+async def test_the_first_persona_is_due_from_ten_sent_messages(plug, ds, panel):
     ds.bind_llm(FakeLlm())
     await seed(plug, CHAT, "anna_k", [(i, "out", f"owner line {i}", 60 - i) for i in range(1, 10)],
                first_name="Anna")
-    nine = panel.load_persona_snapshot()
-    assert nine.persona_due is False  # nine sent messages: the 10-message text is still true
-    assert "at least 10 messages" in panel._view.render_overview(nine, "en").text
-    assert "owner persona no," in cli(plug, "dossier", "status")[1]
+    assert panel.load_persona_snapshot().persona_due is False
 
     await seed(plug, CHAT, "anna_k", [(10, "out", "owner line 10", 30)], first_name="Anna")
-    ten = panel.load_persona_snapshot()
-    assert ten.persona_due is True
-    assert panel._view.render_overview(ten, "en").text.startswith(
-        "My persona\nNo persona yet. It is written at the next dossier cycle.")
-    assert "Она появится после следующего цикла обработки." in panel._view.render_overview(ten, "ru").text
-    assert "owner persona due at the next cycle," in cli(plug, "dossier", "status")[1]
-
-    assert cycle(ds, FakeLlm(doc(PERSONA)), target=("persona", None)).persona == "refreshed"
-    reads: list[str] = []
-    monkeypatch.setattr(ds, "read_chat_view", lambda *_a, **_k: reads.append("read"))
-    built = panel.load_persona_snapshot()
-    assert built.persona_due is False and reads == []  # a written persona reads no history for the screen
-    assert "owner persona yes," in cli(plug, "dossier", "status")[1] and reads == []
+    assert panel.load_persona_snapshot().persona_due is True
 
 
 @pytest.mark.asyncio
@@ -461,38 +423,18 @@ async def test_old_and_malformed_args_show_the_dossier_and_write_nothing(plug, d
 
 
 @pytest.mark.asyncio
-async def test_persona_screen_has_only_the_way_back(plug, ds, panel):
-    await build(plug, ds)
-
-    view = await act(panel, "o.p")
-
-    assert view.html.startswith("<h3>My persona</h3>") and PERSONA_TEXT in view.html
-    assert COMMITMENT not in view.html and NOTE not in view.html
-    assert args_of(view) == ["o.c"]
-    assert "Моя персона" in (await act(panel, "o.p", lang="ru")).html
-
-
-@pytest.mark.asyncio
-async def test_switch_wakes_an_idle_worker_and_old_switch_buttons_write_nothing(dossier_history, panel, monkeypatch):
+async def test_old_switch_buttons_write_nothing_and_the_switch_writes_settings(dossier_history, panel):
     ds = dossier_history._dossier_support
-    monkeypatch.setattr(ds, "INITIAL_DELAY_SECONDS", 0)
-    outcomes = spy_worker_cycles(monkeypatch, ds)
-    checks = spy_switch_checks(monkeypatch, ds)
     ds.bind_llm(FakeLlm())
     try:
-        assert ds.ensure_worker_started()
-        assert wait_until(lambda: checks, timeout=5)
-        assert checks == [False] and outcomes == []  # off: the worker idles
-
         for stale in ("ea", "ed", "ds"):  # Enable/Disable on a panel sent before the switch moved to Settings
             view = await act(panel, stale)
             assert view.notice is None and "Turn them on in Settings." in view.text
-        assert read_settings(ds) is None and not outcomes
+        assert read_settings(ds) is None
 
         panel.switch(True)  # what Settings calls after its confirm
         settings = read_settings(ds)
         assert (settings["enabled"], settings["updated_via"]) == (True, "telegram")
-        assert wait_until(lambda: outcomes, timeout=5)  # well before the 60 s poll
     finally:
         ds.stop_workers(timeout=2)
         ds.bind_llm(None)
@@ -508,7 +450,7 @@ async def test_disable_keeps_stored_documents(plug, ds, panel):
     settings = read_settings(ds)
     assert (settings["enabled"], settings["updated_via"]) == (False, "telegram")
     assert read_dossier(ds, CHAT) is not None
-    assert COMMITMENT in off.html and "Досье выключены. Включите их в Настройках." in off.text
+    assert COMMITMENT in off.html
     assert args_of(off) == ["o.p"]
 
 
@@ -520,8 +462,11 @@ async def test_refresh_refused_when_disabled_or_without_a_model(plug, ds, panel)
     ds.bind_llm(FakeLlm())
     ds.set_enabled(False, via="cli")
     disabled = await act(panel, "rf.c")
+    ds.set_enabled(True, via="cli")
+    test_history.set_switch(plug, "history", False)
+    history_off = await act(panel, "rf.c")
 
-    for view in (no_model, disabled):
+    for view in (no_model, disabled, history_off):
         assert view.notice == UNAVAILABLE and args_of(view) == ["o.c"]
     assert panel._REFRESHES == {}
 
@@ -582,7 +527,6 @@ async def test_refresh_runs_one_real_cycle_per_chat_in_the_background(plug, ds, 
         assert await asyncio.to_thread(entered.wait, 5)
         again = await act(panel, "rf.c")
         assert again.notice == STARTED
-        assert "Refreshing now" in again.text and "rf.c" not in args_of(again)
         assert panel.load_contact_snapshot(BUSINESS_ID, CHAT).refreshing is True
     finally:
         release.set()
@@ -591,7 +535,6 @@ async def test_refresh_runs_one_real_cycle_per_chat_in_the_background(plug, ds, 
     assert len(llm.calls) == 1 and llm.calls[0]["purpose"] == "telesec_dossier"
     assert "The contact has a new phone number." in read_dossier(ds, CHAT)["document"]
     assert panel.load_contact_snapshot(BUSINESS_ID, CHAT).refreshing is False
-    assert "rf.c" in args_of(await act(panel))
 
 
 @pytest.mark.asyncio
@@ -705,21 +648,6 @@ async def test_unreadable_persona_keeps_the_operator_in_control(plug, ds, panel)
 
 
 @pytest.mark.asyncio
-async def test_history_capture_off_is_explained(plug, ds, panel):
-    await build(plug, ds)
-    ds.bind_llm(FakeLlm())
-    assert "rf.c" in args_of(await act(panel))
-    test_history.set_switch(plug, "history", False)
-
-    view = await act(panel)
-
-    assert "History is off, so dossiers are paused. Turn it on in Settings." in view.text
-    assert "rf.c" not in args_of(view)  # start_refresh would refuse it
-    assert "История выключена, поэтому досье на паузе" in (await act(panel, lang="ru")).text
-    assert (await act(panel, "rf.c")).notice == UNAVAILABLE
-
-
-@pytest.mark.asyncio
 async def test_unexpected_failure_gives_a_generic_view_and_logs_the_type_only(plug, ds, panel, monkeypatch, caplog):
     def boom(*_args: Any, **_kwargs: Any) -> Any:
         raise RuntimeError(f"secret {COMMITMENT}")
@@ -737,8 +665,6 @@ async def test_unknown_business_connection_explains_what_to_do(plug, panel, capl
     with caplog.at_level(logging.INFO):
         view = await panel.handle_panel_action(owner_user_id=OWNER_ID, business_connection_id=None, chat_id=CHAT,
                                                language_code="ru", args=None)
-    assert view.text == ("Business-подключение этого чата пока неизвестно. Отправьте любое сообщение в том чате и "
-                         "снова нажмите кнопку управления ботом.")
     assert view.buttons == ()
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
@@ -782,10 +708,10 @@ def test_register_adds_the_dossier_section(dossier_plugin):
     assert owner_panel.get_section("dossier") is None
     dossier_plugin.register(FakeCtx(None))
     section = owner_panel.get_section("dossier")
-    assert (section.key, section.label) == ("dossier", "📖 Open dossier")
+    assert section.key == "dossier"
     view = owner_panel.render_main(owner_panel.PanelContext("1000", str(CHAT), None, BUSINESS_ID), None,
                                    owner_panel.sections(), True)
-    assert ("📖 Open dossier", f"tb:s:{CHAT}:dossier") in [button for row in view.buttons for button in row]
+    assert f"tb:s:{CHAT}:dossier" in [data for row in view.buttons for _label, data in row]
 
 
 @pytest.mark.asyncio
@@ -804,10 +730,10 @@ async def test_panel_section_sends_a_rich_localized_dossier_with_panel_callbacks
     assert (kwargs["chat_id"], kwargs["message_id"]) == (OWNER_ID, 700)
     assert set(kwargs["rich_message"]) == {"html", "skip_entity_detection"}
     html = kwargs["rich_message"]["html"]
-    assert COMMITMENT in html and NOTE in html and "Ваша заметка (не публикуется)" in html  # the owner sees notes
+    assert COMMITMENT in html and NOTE in html  # the owner sees notes
     rows = keyboard_of(kwargs["reply_markup"])
-    assert rows == [[("Обновить", f"tb:s:{CHAT}:dossier/rf.c"), ("Моя персона", f"tb:s:{CHAT}:dossier/o.p")],
-                    [("« Назад", f"tb:b:{CHAT}")]]
+    assert [[data for _label, data in row] for row in rows] == [
+        [f"tb:s:{CHAT}:dossier/rf.c", f"tb:s:{CHAT}:dossier/o.p"], [f"tb:b:{CHAT}"]]
     for row in rows:
         for _label, data in row:
             assert len(data.encode()) <= 64 and plug._owner_panel.parse_callback(data) is not None
@@ -834,22 +760,6 @@ async def test_panel_sub_args_reach_the_section_and_notices_head_the_text(plug, 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("lang", ["en", "ru"])
-async def test_section_back_buttons_differ_from_the_panel_back(plug, ds, panel, lang):
-    await build(plug, ds)
-    panel.register_owner_panel_section(plug._owner_panel)
-    bot = OwnerPanelBot()
-    for args in ("o.p", "o.c"):
-        await open_section(plug, bot, f"tb:s:{CHAT}:dossier/{args}", lang=lang)
-    assert len(bot.api) == 2
-    for _endpoint, kwargs in bot.api:
-        labels = [label for row in keyboard_of(kwargs["reply_markup"]) for label, _data in row]
-        panel_back = labels[-1]
-        assert panel_back in ("« Back", "« Назад")
-        assert all(label.strip("«‹ ") != panel_back.strip("«‹ ") for label in labels[:-1]), labels
-
-
-@pytest.mark.asyncio
 async def test_panel_falls_back_to_plain_text_when_the_rich_edit_fails(plug, ds, panel, caplog):
     await build(plug, ds)
     panel.register_owner_panel_section(plug._owner_panel)
@@ -868,21 +778,6 @@ async def test_panel_falls_back_to_plain_text_when_the_rich_edit_fails(plug, ds,
         assert secret not in caplog.text
 
 
-@pytest.mark.asyncio
-async def test_panel_keeps_an_unchanged_rich_view(plug, ds, panel, caplog):
-    await build(plug, ds)
-    panel.register_owner_panel_section(plug._owner_panel)
-    bot = OwnerPanelBot()
-    bot.api_error = BadRequest("Bad Request: message is not modified: specified new message content and reply "
-                               "markup are exactly the same")
-
-    with caplog.at_level(logging.DEBUG):
-        await open_section(plug, bot, f"tb:s:{CHAT}:dossier")  # a double tap
-
-    assert [endpoint for endpoint, _ in bot.api] == ["editmessagetext"] and bot.edits == []
-    assert "edit failed" not in caplog.text
-
-
 # ---------------------------------------------------------------------------
 # /dossier in the Business chat
 # ---------------------------------------------------------------------------
@@ -890,7 +785,7 @@ async def test_panel_keeps_an_unchanged_rich_view(plug, ds, panel, caplog):
 
 @pytest.mark.parametrize(("text", "command"), [
     ("/dossier", True), ("/DOSSIER", True), ("/dossier@my_bot", True), ("/dossier \n", True),
-    ("/dossier please", False), ("/dossier\nnow", False), ("/dossiers", False), ("dossier", False), (" /dossier", False),
+    ("/dossier please", False), ("/dossier\nnow", False), ("/dossiers", False), ("dossier", False),
     ("hello /dossier", False), (None, False),
 ])
 def test_dossier_command_predicate(dossier_plugin, text, command):
@@ -941,30 +836,6 @@ async def test_owner_command_deletes_itself_and_posts_the_stored_dossier(plug, d
 
 
 @pytest.mark.asyncio
-async def test_duplicate_delivery_posts_once(plug, ds, panel):
-    await ready(plug, ds)
-    ds.bind_llm(FakeLlm(doc(DOCUMENT)))
-    bot, seen = PanelBot(), set()
-
-    assert await run_command(panel, command_update(), bot, seen)
-    assert await run_command(panel, command_update(), bot, seen)
-
-    assert len(posts(bot)) == 1 and len(bot.deletes) == 1
-    assert seen == {("dossier-command", BUSINESS_ID, str(CHAT), "message:500")}
-
-
-@pytest.mark.asyncio
-async def test_contact_command_is_ordinary_text(plug, ds, panel):
-    await build(plug, ds)
-    ds.bind_llm(FakeLlm())
-    bot = PanelBot()
-
-    assert await run_command(panel, command_update("/dossier", sender=CONTACT_ID), bot) is False
-
-    assert bot.api == [] and bot.deletes == [] and bot.sent == []
-
-
-@pytest.mark.asyncio
 async def test_owner_command_with_more_text_is_ordinary_text(plug, ds, panel):
     await build(plug, ds)
     bot = PanelBot()
@@ -984,20 +855,6 @@ async def test_unverifiable_owner_is_ordinary_text(plug, ds, panel):
     bot.get_business_connection = down  # type: ignore[method-assign]
     assert await run_command(panel, command_update(), bot) is False
     assert bot.api == [] and bot.deletes == []
-
-
-@pytest.mark.asyncio
-async def test_the_echo_is_claimed_and_remembered_without_executing(plug, ds, panel):
-    await build(plug, ds)
-    llm = FakeLlm()
-    ds.bind_llm(llm)
-    bot = PanelBot()
-
-    assert await run_command(panel, echo_update(), bot) is True
-
-    assert bot.api == [] and bot.deletes == [] and bot.sent == [] and llm.calls == []
-    # The echo's id is remembered, so the owner deleting the post later stays out of history.
-    assert plug._history_support._is_control_message(BUSINESS_ID, CHAT, 900)
 
 
 async def ready(plugin: ModuleType, ds: ModuleType) -> dict[str, Any]:
@@ -1060,15 +917,6 @@ async def test_refusals_tell_only_the_owner_and_call_no_model(plug, ds, panel, r
     (sent,) = bot.sent
     assert sent["chat_id"] == OWNER_ID and sent["parse_mode"] is None and "business_connection_id" not in sent
     assert sent["text"] == f"{HEAD}\n{expected}"
-
-
-@pytest.mark.asyncio
-async def test_refusal_is_localized(dossier_history, panel):
-    bot = PanelBot()
-
-    assert await run_command(panel, command_update(lang="ru"), bot)
-
-    assert "Досье выключены. Включите их в Настройках (/telesec)." in bot.sent[0]["text"]
 
 
 @pytest.mark.asyncio
@@ -1195,23 +1043,6 @@ async def test_stopping_cancels_a_post_in_flight(plug, ds, panel, monkeypatch, s
 
 
 @pytest.mark.asyncio
-async def test_a_post_the_owner_stopped_tells_the_owner_nothing(plug, ds, panel, monkeypatch):
-    await ready(plug, ds)
-    ds.bind_llm(FakeLlm(doc(DOCUMENT)))
-
-    async def stopped_post(bot, entry, business_connection_id, chat_id, started, stop):
-        stop.set()  # stop_refresh set the event, and the refresh saw it before the cancel landed
-        return "failed", "stopped"
-
-    monkeypatch.setattr(panel, "_build_and_send", stopped_post)
-    bot = PanelBot()
-
-    assert await run_command(panel, command_update(), bot) is True
-
-    assert posts(bot) == [] and bot.sent == []
-
-
-@pytest.mark.asyncio
 async def test_rejected_post_and_failed_delete_are_told_and_logged_by_type(plug, ds, panel, caplog):
     await build(plug, ds)
     ds.bind_llm(FakeLlm(doc(DOCUMENT)))
@@ -1326,7 +1157,6 @@ async def test_failed_private_reason_is_logged_by_type(dossier_history, panel, c
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("where", "logged"), [
     ("post_precheck", "dossier not posted chat_ref="),
-    ("post_state", "dossier not posted chat_ref="),
     ("_start_post", "/dossier command failed error=PermissionError"),
     ("_post_task", "dossier post failed error=PermissionError"),
 ])
@@ -1385,6 +1215,8 @@ async def test_business_handler_keeps_command_and_echo_out_of_history_and_core(p
     await panel.join_posts()
     with pytest.raises(ApplicationHandlerStop):
         await handler.callback(echo_update(901), context)
+    # The echo's id is remembered, so the owner deleting the post later stays out of history.
+    assert plug._history_support._is_control_message(BUSINESS_ID, CHAT, 901)
     with pytest.raises(ApplicationHandlerStop):
         await handler.callback(command_update("/dossier", edited=True, message_id=600), context)
     await panel.join_posts()

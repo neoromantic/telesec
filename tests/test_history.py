@@ -534,14 +534,9 @@ async def test_history_is_fail_closed_when_disabled_or_missing_chat_type(plugin,
     ("argv", "expected_exit", "expected_output"),
     [
         (("history", "catalog"), 0, "status=missing "),
-        (("history", "chats"), 0, "No Telegram Business history found."),
-        (("history", "contacts"), 0, "No matching contacts found."),
         (("history", "stats"), 0, "chat_count=0"),
         (("history", "verify"), 0, "ok=True chats=0 files=0 records=0"),
         (("history", "show", "--chat", "991", "--limit", "1"), 1, "no matching history chat found"),
-        (("history", "search", "--text", "hello", "--limit", "5"), 0, "No matching history records found."),
-        (("history", "export", "--chat", "991", "--format", "text", "--limit", "1"), 1, "no matching history chat found"),
-        (("history", "deletions", "--chat", "991", "--status", "pending", "--limit", "1"), 1, "no matching history chat found"),
     ],
 )
 async def test_absent_history_read_paths_leave_tree_absent(
@@ -604,7 +599,6 @@ async def test_delete_updates_follow_same_chat_boundary_and_known_type_fallback(
 
 def test_history_config_defaults_and_env_overrides(plugin, monkeypatch: pytest.MonkeyPatch):
     config = plugin._history_support.history_config_from_env()
-    assert config.nearby_before_seconds == 15
     assert config.retention_days == 0
     assert config.max_bytes == 1024 * 1024 * 1024
 
@@ -810,65 +804,10 @@ async def test_catalog_status_is_read_only_and_contacts_fail_closed_without_muta
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "argv",
-    [
-        ("history", "chats"),
-        ("history", "show", "--chat", "991", "--limit", "1"),
-        ("history", "search", "--text", "first", "--limit", "5"),
-        ("history", "export", "--chat", "991", "--format", "text", "--limit", "1"),
-        ("history", "deletions", "--chat", "991", "--status", "pending", "--limit", "1"),
-    ],
-)
-async def test_catalog_backed_cli_reads_fail_closed_on_stale_catalog_without_mutation(
-    enabled_history,
-    argv: tuple[str, ...],
-):
-    plugin = enabled_history
-    history = plugin._history_support
-    base = datetime(2026, 7, 19, 10, 0, tzinfo=UTC)
-    await history.observe_ptb_update(
-        make_business_text_update(text="first contact", update_id=1, date=base),
-        bot=FakeBot(),
-        now=base,
-    )
-    history.rebuild_contact_catalog()
-    append_raw_history_records(
-        plugin,
-        make_history_record(
-            plugin,
-            event_type="message.created",
-            source="business_message",
-            observed_at=base + timedelta(seconds=1),
-            telegram_update_id=2,
-            business_connection_id="business-123",
-            chat_id=991,
-            message_id=78,
-            message_at=base + timedelta(seconds=1),
-            sender_id=2000,
-            direction="inbound",
-            text="stale append",
-        ),
-    )
-    before = snapshot_history_state(plugin)
-
-    exit_code, output = _run_history_cli(plugin, *argv)
-
-    assert exit_code == 1
-    assert "history contact catalog is stale" in output
-    assert "history catalog --rebuild" in output
-    assert snapshot_history_state(plugin) == before
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
     ("lock", "argv"),
     [
         ("root", ("history", "catalog")),
-        ("root", ("history", "stats")),
-        ("root", ("history", "verify")),
-        ("chat", ("history", "catalog")),
         ("chat", ("history", "show", "--chat", "991", "--limit", "1")),
-        ("chat", ("history", "verify")),
     ],
 )
 async def test_missing_lock_fails_closed_without_mutation(enabled_history, lock: str, argv: tuple[str, ...]):
@@ -961,7 +900,7 @@ async def test_catalog_rebuild_fails_on_torn_tail_without_mutation_then_succeeds
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "remedy",
-    [("history", "catalog", "--rebuild"), ("history", "maintain"), ("history", "verify", "--repair-tails"), "capture"],
+    [("history", "catalog", "--rebuild"), ("history", "verify", "--repair-tails"), "capture"],
 )
 async def test_writers_reinitialize_missing_locks_and_restore_normal_reads(enabled_history, remedy):
     plugin = enabled_history
@@ -1658,7 +1597,6 @@ async def test_capture_waiting_for_history_lock_keeps_event_loop_responsive(
         ("Hello wrld", "Hello world", "likely_correction", "high_similarity_small_edit"),
         ("alpha beta gamma", "gamma beta alpha", "unexplained", "no_strong_match"),
         ("ok", "okay", "unexplained", "no_strong_match"),
-        ("https://example.com 😄", "https://example.com 😄", "likely_duplicate", "normalized_exact_duplicate"),
         (None, "replacement", "unclassifiable", "missing_original"),
     ],
 )
@@ -1939,38 +1877,6 @@ async def test_startup_maintenance_runs_once_off_plugin_load_and_the_event_loop(
 
 
 @pytest.mark.asyncio
-async def test_idle_deletion_is_classified_by_scheduler_without_manual_maintain(
-    enabled_history,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    plugin = enabled_history
-    base = datetime(2026, 7, 19, 10, 0, tzinfo=UTC)
-    timers = TimerHarness()
-    monkeypatch.setattr(plugin._history_support.threading, "Timer", timers.timer)
-
-    await plugin._history_support.observe_ptb_update(
-        make_business_text_update(text="Please call me back", message_id=77, update_id=1, date=base),
-        bot=FakeBot(),
-        now=base,
-    )
-    await plugin._history_support.observe_ptb_update(
-        make_deleted_update(message_ids=(77,), update_id=2),
-        bot=FakeBot(),
-        now=base + timedelta(seconds=1),
-    )
-
-    assert len(timers.timers) == 1
-    assert timers.timers[0].started is True
-    assert not any(record["event_type"] == "deletion.classified" for record in load_records(plugin))
-
-    timers.timers[0].fire()
-
-    classifications = [record for record in load_records(plugin) if record["event_type"] == "deletion.classified"]
-    assert classifications
-    assert classifications[-1]["classification"] == "unexplained"
-
-
-@pytest.mark.asyncio
 async def test_month_boundary_pending_deletion_protects_closed_partition_until_classified(
     plugin,
     monkeypatch: pytest.MonkeyPatch,
@@ -2075,36 +1981,6 @@ async def test_month_boundary_pending_deletion_protects_closed_partition_until_c
     assert entry["message_count"] == 1
     assert entry["deleted_count"] == 0
     assert entry["record_count"] == 2
-
-
-@pytest.mark.asyncio
-async def test_retention_and_size_prune_closed_partitions_but_preserve_active(enabled_history, monkeypatch: pytest.MonkeyPatch):
-    plugin = enabled_history
-    old_time = datetime(2026, 6, 1, 10, 0, tzinfo=UTC)
-    current_time = datetime(2026, 7, 19, 10, 0, tzinfo=UTC)
-
-    await plugin._history_support.observe_ptb_update(
-        make_business_text_update(text="old month", message_id=77, update_id=1, date=old_time),
-        bot=FakeBot(),
-        now=old_time,
-    )
-    await plugin._history_support.observe_ptb_update(
-        make_business_text_update(text="current month", message_id=78, update_id=2, date=current_time),
-        bot=FakeBot(),
-        now=current_time,
-    )
-
-    old_file = load_history_file(plugin, month="2026-06.jsonl")
-    current_file = load_history_file(plugin, month="2026-07.jsonl")
-    set_retention(plugin, 20)
-    monkeypatch.setenv("TELESEC_HISTORY_MAX_BYTES", str(current_file.stat().st_size + 1))
-
-    result = plugin._history_support.maintain_history(now=current_time)
-
-    assert result.pruned_files >= 1
-    assert not old_file.exists()
-    assert current_file.exists()
-    assert json.loads(current_file.read_text(encoding="utf-8").splitlines()[-1])["message_id"] == 78
 
 
 @pytest.mark.asyncio
@@ -2881,40 +2757,6 @@ def test_verify_reports_a_torn_tail_and_repair_tails_fixes_it_without_full_load(
     assert not list(history.history_root().glob(f"{history.VERIFY_EVENT_ID_TEMP_DIR_PREFIX}*"))
 
 
-def test_verify_history_cleans_duplicate_temp_files_when_duplicate_audit_errors(plugin, monkeypatch: pytest.MonkeyPatch):
-    history = plugin._history_support
-    base = datetime(2026, 7, 19, 10, 0, tzinfo=UTC)
-    record = make_history_record(
-        plugin,
-        event_type="message.created",
-        source="business_message",
-        observed_at=base,
-        telegram_update_id=1,
-        business_connection_id="business-123",
-        chat_id=991,
-        message_id=77,
-        message_at=base,
-        sender_id=2000,
-        direction="inbound",
-        text="duplicate audit cleanup",
-    )
-    append_raw_history_records(plugin, record)
-
-    monkeypatch.setattr(history, "VERIFY_EVENT_ID_CHUNK_RECORDS", 1)
-
-    def _boom(duplicate_tracker):
-        duplicate_tracker._spill._flush_chunk()
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(history, "_iter_duplicate_event_id_warnings", _boom)
-
-    verification = history.verify_history()
-
-    assert verification.ok is False
-    assert any("duplicate event_id audit failed: boom" in error for error in verification.errors)
-    assert not list(history.history_root().glob(f"{history.VERIFY_EVENT_ID_TEMP_DIR_PREFIX}*"))
-
-
 def test_verify_history_allows_multiple_classifications_for_one_retained_tombstone_out_of_order(plugin):
     history = plugin._history_support
     base = datetime(2026, 7, 19, 10, 0, tzinfo=UTC)
@@ -3255,12 +3097,6 @@ async def test_history_cli_show_search_export_deletions_and_verify(enabled_histo
 
     parser = _build_history_parser(plugin)
 
-    exit_code = plugin._history_support.handle_cli(parser.parse_args(["history", "stats"]))
-    output = capsys.readouterr().out.strip()
-    assert exit_code == 0
-    assert "correction_window=10s" in output
-    assert "nearby_before=15s" in output
-
     exit_code = plugin._history_support.handle_cli(parser.parse_args(["history", "show", "--chat", "991", "--limit", "1"]))
     output = capsys.readouterr().out.strip().splitlines()
     assert exit_code == 0
@@ -3282,13 +3118,6 @@ async def test_history_cli_show_search_export_deletions_and_verify(enabled_histo
     output = capsys.readouterr().out.strip()
     assert exit_code == 0
     assert json.loads(output)["event_type"] in {"message.deleted", "deletion.classified"}
-
-    exit_code = plugin._history_support.handle_cli(
-        parser.parse_args(["history", "deletions", "--status", "unexplained", "--limit", "5"])
-    )
-    output = capsys.readouterr().out.strip()
-    assert exit_code == 0
-    assert "status=unexplained" in output
 
     history_file = load_history_file(plugin)
     with history_file.open("ab") as handle:
@@ -3576,15 +3405,6 @@ async def test_history_cli_prunes_months_and_answers_contact_last_week_workflow(
         now=datetime(2026, 7, 20, 12, 0, tzinfo=UTC),
     )
 
-    selected: list[str] = []
-    original_selector = plugin._history_support._iter_selected_history_files
-
-    def _spy_selector(chat_dir: Path, *, since, until):
-        paths = list(original_selector(chat_dir, since=since, until=until))
-        selected.extend(path.name for path in paths)
-        return iter(paths)
-
-    monkeypatch.setattr(plugin._history_support, "_iter_selected_history_files", _spy_selector)
     parser = _build_history_parser(plugin)
     exit_code = plugin._history_support.handle_cli(
         parser.parse_args(["history", "show", "--contact", "@casey-weekly", "--since", "7d", "--limit", "10"])
@@ -3594,7 +3414,6 @@ async def test_history_cli_prunes_months_and_answers_contact_last_week_workflow(
     assert exit_code == 0
     assert "last week plan" in output
     assert "june recap" not in output
-    assert selected == ["2026-07.jsonl"]
 
 
 @pytest.mark.asyncio

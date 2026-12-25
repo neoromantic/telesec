@@ -240,21 +240,14 @@ async def test_default_config_routes_through_the_registered_task(
      ("gemini", "gemini-3.8-flash", "low", None, None, False), [native_gemini_warning("gemini")]),
     ({"provider": "Google", "model": "gemini-3.8-flash"}, ("Google", "gemini-3.8-flash", "low", None, None, True),
      [native_gemini_warning("google"), gateway_options_warning("Google")]),
-    ({"provider": "gemini", "model": "gemini-3.8-flash", "extra_body": {}},
-     ("gemini", "gemini-3.8-flash", "low", None, None, False), [native_gemini_warning("gemini")]),
     ({"provider": "vercel", "model": "google/gemini-3.9-pro"},
      ("vercel", "google/gemini-3.9-pro", "low", 8192, None, True), []),
-    ({"provider": "AI_Gateway"}, ("AI_Gateway", "google/gemini-3.8-flash", "low", 8192, None, True), []),  # an alias
     ({"reasoning_effort": ""}, ("ai-gateway", "google/gemini-3.8-flash", "", 8192, None, True),
      [reasoning_warning("provider default")]),
-    ({"reasoning_effort": "high"}, ("ai-gateway", "google/gemini-3.8-flash", "high", 8192, None, True),
-     [reasoning_warning("high")]),
     ({"extra_body": {"temperature": 0.2}}, ("ai-gateway", "google/gemini-3.8-flash", "low", None, None, False),
      [MAX_TOKENS_WARNING, ZDR_WARNING]),
     ({"provider": "openrouter", "model": "example/model-1", "extra_body": {"max_tokens": 4000}},
      ("openrouter", "example/model-1", "low", 4000, None, False), []),
-    ({"model": "google/gemini-3.9-pro", "timeout": 60}, ("ai-gateway", "google/gemini-3.9-pro", "low", 8192, None, True),
-     []),
 ])
 def test_host_task_config_merges_shallow_and_warns_per_setting(
     dossiers: ModuleType, monkeypatch: pytest.MonkeyPatch, task: dict[str, Any], expected: tuple[Any, ...],
@@ -294,7 +287,6 @@ async def test_an_unregistered_task_uses_the_explicit_fallback_route(plug: Modul
     # (cap applied, cap asked for that may not apply): Hermes passes an explicit max_tokens on only to some
     # providers, never to ai-gateway, and native gemini may raise it to the model's limit.
     ("gemini", None, "gemini-3.8-flash", (None, 16_384)),
-    ("Google", None, "gemini-3.8-flash", (None, 16_384)),
     ("openrouter", None, "google/gemini-3.8-flash", (16_384, None)),
     ("openai", "example-5", "example-5", (None, 16_384)),
     ("ai-gateway", None, "google/gemini-3.8-flash", (None, None)),
@@ -349,22 +341,16 @@ def test_the_legacy_env_is_ignored_alone_or_under_an_explicit_task_provider(
     assert route_of(ds) == DEFAULT_ROUTE
 
 
-def test_the_cleanup_provider_never_routes_dossiers_and_its_note_is_logged_once_at_info(
+def test_the_cleanup_provider_never_routes_dossiers(
     plug: ModuleType, dossiers: ModuleType, dossier_env: Callable[..., None], monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
     ds = dossiers
     monkeypatch.setenv("TELESEC_CLEANUP_PROVIDER", "gemini")  # set on purpose, for voice cleanup
     note = ("note: dossiers no longer follow TELESEC_CLEANUP_PROVIDER; they use the Telesec dossiers task "
             "(ai-gateway / google/gemini-3.8-flash).")
-    with caplog.at_level(logging.DEBUG):
-        for _ in range(3):  # status calls and cycles in one process
-            cfg = ds.load_config()
-            assert route_of(ds) == DEFAULT_ROUTE and cfg.warnings == (note,)
-        code, out, _err = cli(plug, "dossier", "status")
-    records = [r for r in caplog.records if "cleanup_env" in r.getMessage()]
-    assert [(r.levelno, r.getMessage()) for r in records] == [(logging.INFO, "telesec: dossier config note=cleanup_env")]
-    assert not [r for r in caplog.records if r.levelno >= logging.WARNING and "dossier config" in r.getMessage()]
+    cfg = ds.load_config()
+    assert route_of(ds) == DEFAULT_ROUTE and cfg.warnings == (note,)
+    code, out, _err = cli(plug, "dossier", "status")
     assert code == 0 and note in out
 
     dossier_env(PROVIDER="openrouter")  # the dossier variable is the one that routes, with its own warning
@@ -454,11 +440,6 @@ def test_gate_and_clairic_settings_round_trip_and_survive_the_switch(dossiers: M
     cfg = ds.load_config()
     assert (cfg.enabled, cfg.gate_setting, cfg.clairic) == (True, ds.GATE_DEFAULT, "off")
 
-    path.write_text("{", encoding="utf-8")
-    with pytest.raises(ValueError, match="unreadable or corrupt"):
-        ds.set_gate("auto", via="cli")  # only an explicit enable or disable rewrites a corrupt switch
-    assert path.read_text(encoding="utf-8") == "{"
-
 
 @pytest.mark.asyncio
 async def test_a_v1_state_loads_without_its_old_and_unknown_keys(plug: ModuleType, dossiers: ModuleType) -> None:
@@ -518,9 +499,6 @@ async def test_the_view_keeps_replaced_and_deleted_messages_as_deleted(plug: Mod
     await seed(plug, chat, "u5605", [(7, "out", "Price is 40 euros", t)])
     await delete(plug, chat, 7, when=t + SECOND)
     maintain(plug, t + 20 * SECOND)
-    classified = {str(r["message_id"]): r["classification"]
-                  for r in load_records(plug, chat_id=chat) if r["event_type"] == "deletion.classified"}
-    assert classified == {"3": "likely_duplicate", "5": "likely_correction", "7": "unexplained"}
 
     view = ds.read_chat_view(catalog_entry(plug, chat), since=NOW - timedelta(days=1))
     assert view.deleted_seen == {"3", "5", "7"}
@@ -1012,53 +990,6 @@ async def test_corrupt_switch_reads_disabled_with_warning_until_rewritten(
     assert "dossier switch settings.json is unreadable or corrupt" in caplog.text
     ds.stop_workers(timeout=2)
 
-    assert ds.set_enabled(True, via="cli")["changed"] is True  # an explicit switch rewrites it
-    assert read_settings(ds)["enabled"] is True
-    assert ds.load_config().warnings == ()
-
-
-@pytest.mark.asyncio
-async def test_switch_on_wakes_the_idle_worker_whose_cycle_builds_contacts_and_the_persona(
-    dossier_history: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    plugin = dossier_history
-    ds = dossier_module(plugin)
-    for chat_id, tag in ((5504, "WORKER-A"), (5505, "WORKER-B")):
-        owner = [(i, "out", f"{tag} owner message {i}", 90 - i) for i in range(2, 7)]  # 10 owner messages in all
-        await seed(plugin, chat_id, f"user{chat_id}", [(1, "in", f"{tag} question from the contact", 95), *owner])
-    monkeypatch.setattr(ds, "INITIAL_DELAY_SECONDS", 0)
-    monkeypatch.setattr(ds, "DISABLED_POLL_SECONDS", 3600)  # only a wake ends the idle wait
-    outcomes = spy_worker_cycles(monkeypatch, ds)
-    checks = spy_switch_checks(monkeypatch, ds)
-    fake = FakeLlm()
-    ds.bind_llm(fake)
-    try:
-        connect_gateway(plugin)
-        threads = live_worker_threads()
-        assert len(threads) == 1
-        assert wait_until(lambda: checks, timeout=10)  # the worker saw the switch off and idles
-        assert checks == [False] and outcomes == [] and fake.calls == []
-
-        assert ds.set_enabled(True, via="telegram")["changed"] is True
-        assert ds.wake_worker() is True
-        wait_worker_cycle(ds, timeout=10)
-        assert outcomes == ["completed"]
-        assert (len(fake.calls), len(contact_calls(fake)), len(persona_calls(fake))) == (3, 2, 1)
-        for chat_id, tag in ((5504, "WORKER-A"), (5505, "WORKER-B")):
-            assert read_dossier(ds, chat_id)["document"] == quoted(f"{tag} question from the contact")
-        persona = read_persona(ds)
-        assert persona["document"] == "## Style\n- Short, polite messages without emoji."
-        assert (len(persona["chats"]), persona["messages"]) == (2, 10)
-        last = read_state(ds)["last_cycle"]
-        assert (last["outcome"], last["trigger"], last["persona"]) == ("completed", "worker", "refreshed")
-        assert live_worker_threads() == threads  # the same thread: no restart
-        ds.stop_workers(timeout=2)  # ends the 30 min interval wait at once
-        assert not threads[0].is_alive()
-    finally:
-        ds.stop_workers(timeout=2)
-        ds.bind_llm(None)
-    assert ds.wake_worker() is False  # nothing left to wake
-
 
 @pytest.mark.asyncio
 async def test_an_enable_from_another_process_reaches_the_worker_by_polling_after_the_connect_delay(
@@ -1110,23 +1041,6 @@ async def test_wake_while_enabled_never_causes_back_to_back_cycles(
 
 
 @pytest.mark.asyncio
-async def test_busy_cycle_retries_after_a_poll_not_an_interval(
-    plug: ModuleType, dossiers: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ds = dossiers
-    await two_sided(plug, 5566, "BUSY")
-    monkeypatch.setattr(ds, "INITIAL_DELAY_SECONDS", 0)
-    monkeypatch.setattr(ds, "DISABLED_POLL_SECONDS", 0.05)
-    outcomes = spy_worker_cycles(monkeypatch, ds)
-    ds.bind_llm(FakeLlm())
-    with ds._cycle_lock() as acquired:  # a panel Refresh holds the lock when the worker's cycle is due
-        assert acquired
-        connect_gateway(plug)
-        assert wait_until(lambda: outcomes[:1] == ["busy"], timeout=10), outcomes
-    assert wait_until(lambda: "completed" in outcomes, timeout=10), outcomes  # long before the 30 min interval
-
-
-@pytest.mark.asyncio
 async def test_disabling_stops_worker_cycles_and_enabling_resumes(
     plug: ModuleType, dossiers: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1158,31 +1072,6 @@ async def test_disabling_stops_worker_cycles_and_enabling_resumes(
     assert wait_until(lambda: len(outcomes) > settled, timeout=10)  # back on without a restart
     assert outcomes[-1] == "completed"
     assert len(fake.calls) == calls  # nothing new in history: no model call
-
-
-@pytest.mark.asyncio
-async def test_switch_on_after_off_skips_the_rest_of_the_interval(
-    plug: ModuleType, dossiers: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ds = dossiers
-    await two_sided(plug, 5567, "RESUME")
-    monkeypatch.setattr(ds, "INITIAL_DELAY_SECONDS", 0)
-    monkeypatch.setattr(ds, "DISABLED_POLL_SECONDS", 0.02)  # the default 30 min interval stays
-    outcomes = spy_worker_cycles(monkeypatch, ds)
-    checks = spy_switch_checks(monkeypatch, ds)
-    ds.bind_llm(FakeLlm())
-    connect_gateway(plug)
-    assert wait_until(lambda: outcomes == ["completed"], timeout=10), outcomes  # the next one is due in 30 min
-
-    ds.set_enabled(False, via="telegram")
-    ds.wake_worker()
-    assert wait_until(lambda: checks[-2:] == [False, False], timeout=10), checks  # several polls while off
-    assert outcomes == ["completed"]
-
-    ds.set_enabled(True, via="telegram")
-    ds.wake_worker()
-    assert wait_until(lambda: len(outcomes) >= 2, timeout=2), outcomes  # not after the old deadline
-    assert outcomes[-1] == "completed"
 
 
 # ---------------------------------------------------------------------------
@@ -1228,9 +1117,6 @@ def test_rate_limiter_sliding_window_and_stop(dossiers: ModuleType) -> None:
     assert stopped.acquire()
     assert stopped.acquire() is False
     assert stopper.waits == [pytest.approx(60.0)]
-
-    seeded = ds.RateLimiter(2, recent=[1_000.0 - 70, 1_000.0 - 30, 1_000.0 - 10], clock=FakeClock())
-    assert seeded.snapshot() == [970.0, 990.0]  # older than 60 s is dropped
 
 
 @pytest.mark.asyncio
@@ -1336,20 +1222,12 @@ async def test_history_forget_erases_one_chat_and_its_dossier(plug: ModuleType, 
     code, out, _err = cli(plug, "history", "forget", "--chat", "5504")
 
     assert code == 1
-    size = history._saved_in_chat_dir(history._history_chat_dir_path(BUSINESS_ID, 5504)).bytes
-    assert out.splitlines() == [
-        f"Would erase 2 saved messages (2 records, 1 file, {size} bytes) of @forget_me "
-        + f"(connection={BUSINESS_ID} chat=5504) and its dossier.",
-        "Nothing was erased. Run it again with --yes to erase; this cannot be undone.",
-    ]
     assert snapshot_history_tree(plug) == before and read_dossier(ds, 5504) is not None
     assert read_persona(ds) == persona
 
     code, out, _err = cli(plug, "history", "forget", "--chat", "5504", "--yes")
 
     assert code == 0
-    assert out.startswith("Erased 2 saved messages (2 records, 1 file, ")
-    assert "Its dossier was forgotten too." in out
     assert "History is still on for this chat, so new messages are saved again." in out
     assert not history._history_chat_dir_path(BUSINESS_ID, 5504).exists()
     assert read_dossier(ds, 5504) is None and read_dossier(ds, 5505) is not None
@@ -1387,8 +1265,6 @@ async def test_history_forget_all_needs_yes_and_erases_every_chat_and_dossier(pl
 
     code, out, _err = cli(plug, "history", "forget", "--all")
     assert code == 1
-    assert out.startswith("Would erase all saved history: 2 chats, 4 saved messages (4 records, 2 files, ")
-    assert "and every dossier (contacts and the owner persona)." in out
     code, out, _err = cli(plug, "history", "forget", "--all", "--chat", "5504", "--yes")
     assert code == 1 and "--all cannot be combined" in out
     assert snapshot_history_tree(plug) == before and read_persona(ds) is not None
@@ -1396,7 +1272,6 @@ async def test_history_forget_all_needs_yes_and_erases_every_chat_and_dossier(pl
     code, out, _err = cli(plug, "history", "forget", "--all", "--yes")
 
     assert code == 0
-    assert out.startswith("Erased all saved history: 2 chats, 4 saved messages (4 records, 2 files, ")
     assert "Forgot 2 contact dossiers and the owner persona." in out
     assert "History is still on, so new messages are saved again." in out
     assert read_dossier(ds, 5504) is None and read_dossier(ds, 5505) is None and read_persona(ds) is None

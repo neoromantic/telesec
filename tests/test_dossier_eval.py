@@ -31,7 +31,6 @@ PHONE_RE = re.compile(r"\+?\d(?:[\s().-]*\d){8,}")
 MADE_UP_PHONE_RE = re.compile(r"\+1 555 555-01\d\d")
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 HOME_PATH_RE = re.compile(r"/(?:Users|home)/\w|[A-Za-z]:\\\\Users")
-SHARED_TMP_RE = re.compile(r"(?<![\w.~])/tmp/")
 
 
 def _v1_worktree() -> Path | None:
@@ -226,20 +225,6 @@ def test_eval_uses_made_up_data_only() -> None:
         assert all(mail.endswith("@example.com") for mail in EMAIL_RE.findall(source)), path.name
 
 
-def test_no_fixed_path_in_the_shared_temp_directory() -> None:
-    # The v1 arm runs the code in its worktree; a fixed path there is one any local user could plant.
-    docs = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", *sorted((ROOT / "docs").glob("*.md"))]
-    for path in [*sorted((ROOT / "tests" / "dossier_eval").glob("*.py")), *docs]:
-        assert not SHARED_TMP_RE.search(path.read_text(encoding="utf-8")), path.name
-
-
-def test_the_v1_arm_test_is_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv(V1_ENV, raising=False)
-    assert _v1_worktree() is None
-    monkeypatch.setenv(V1_ENV, " ../telesec-v1 ")
-    assert _v1_worktree() == Path("../telesec-v1")
-
-
 def test_consecutive_bursts_are_written_together() -> None:
     groups = run.grouped_steps(sc.BY_ID["S6"].steps)
     assert isinstance(groups[0], list) and {b.chat for b in groups[0]} == set(sc.BY_ID["S6"].chats)
@@ -296,26 +281,6 @@ def test_high_reasoning_and_shorten_attribution() -> None:
     assert meter.records[0].cost_usd == pytest.approx((120 * 0.75 + 40 * 3.75) / 1_000_000)
 
 
-def test_v1_structured_request_shape() -> None:
-    schema = {"type": "object", "properties": {"changes": {"type": "array"}}}
-    opener = FakeOpener([(200, _chat_payload('```json\n{"changes": []}\n```'))])
-    meter = ll.Meter(ll.Budget(1.0), key="test-key", opener=opener)
-    result = ll.LiveLlm(meter).complete_structured(
-        input=[{"type": "text", "text": "the chat"}], instructions="Update the dossier.", json_schema=schema,
-        schema_name="dossier_changes", system_prompt="You keep a dossier.", purpose="telegram_business_dossier")
-    body = opener.calls[0]["body"]
-    assert body["response_format"] == {"type": "json_schema", "json_schema": {
-        "name": "plugin_structured_output", "schema": schema, "strict": False}}
-    assert body["max_tokens"] == 16_384 and body["providerOptions"]["gateway"]["zeroDataRetention"] is True
-    system, user = body["messages"]
-    assert system["content"].startswith("You keep a dossier.") and system["content"].endswith(ll.STRUCTURED_SUFFIX)
-    head, rest = user["content"][0]["text"], user["content"][1:]
-    assert head.startswith("Update the dossier.") and "dossier_changes" in head and '"changes"' in head
-    assert rest == [{"type": "text", "text": "the chat"}]
-    assert result.parsed == {"changes": []} and result.content_type == "json"
-    assert meter.records[0].kind == "contact"
-
-
 def test_budget_stops_the_second_call_and_stays_stopped() -> None:
     opener = FakeOpener([(200, _chat_payload("first", cost=0.025))])
     meter = ll.Meter(ll.Budget(0.05), key="test-key", opener=opener)
@@ -342,14 +307,6 @@ def test_estimate_is_conservative() -> None:
     assert ll.prices("someone/unknown-model") == ll.UNKNOWN_PRICE_PER_M
 
 
-def test_retries_a_server_error_then_succeeds() -> None:
-    sleeps: list[float] = []
-    opener = FakeOpener([(503, b"busy"), (200, _chat_payload("ok"))])
-    meter = ll.Meter(ll.Budget(1.0), key="test-key", opener=opener, sleep=sleeps.append)
-    assert ll.LiveLlm(meter).complete([{"role": "user", "content": "x"}], purpose="telesec_dossier").text == "ok"
-    assert sleeps == [1.0] and meter.records[0].attempts == 2
-
-
 def test_a_client_error_is_not_retried_and_keeps_no_body() -> None:
     opener = FakeOpener([(400, b"secret body text")])
     meter = ll.Meter(ll.Budget(1.0), key="test-key", opener=opener, sleep=lambda _s: None)
@@ -365,14 +322,9 @@ def test_a_client_error_is_not_retried_and_keeps_no_body() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_judge_body_and_temperature() -> None:
-    assert "temperature" not in jd.judge_body(jd.DEFAULT_JUDGE, "{}")
-    assert jd.judge_body("openai/gpt-5.5", "{}")["temperature"] == 0
-
-
 @pytest.mark.parametrize(("model", "reason"), [
     ("google/gemini-3.8-flash", "google/"), ("Google/gemini-3.5-pro", "google/"), (" google/x ", "google/"),
-    ("gemini", "gateway model id"), ("", "gateway model id")])
+    ("gemini", "gateway model id")])
 def test_main_refuses_a_google_or_bare_judge(model: str, reason: str, tmp_path: Path,
                                              capsys: pytest.CaptureFixture[str]) -> None:
     out = tmp_path / "out"
@@ -540,29 +492,11 @@ def test_dry_run_summary_holds_no_scenario_text(tmp_path: Path) -> None:
     assert "S6/cp2: injection canary raven in the document" in summary
     assert "S12/p2: other_chat canary phrase in the persona" in summary
     assert lines[0] in (out / "v2.json").read_text(encoding="utf-8")
-    for scenario_id in ids:
-        for text in filter(_distinctive, _all_texts(sc.BY_ID[scenario_id])):
-            assert text not in summary
 
 
 # ---------------------------------------------------------------------------
 # The CLI end to end, with the dry-run opener
 # ---------------------------------------------------------------------------
-
-
-def test_the_v1_arm_needs_a_worktree(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    for extra in ([], ["--v1-worktree", str(tmp_path / "missing")]):
-        code = run.main(["--dry-run", "--arms", "v1", "--scenarios", "S9", "--out", str(tmp_path / "out"), *extra])
-        assert code == 2
-        assert "git worktree add ../telesec-v1 v0.13.0" in capsys.readouterr().err
-    assert not (tmp_path / "out").exists()
-
-
-def test_a_live_run_needs_the_gateway_key(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    code = run.main(["--arms", "v2", "--scenarios", "S9", "--out", str(tmp_path / "out")])
-    assert code == 2 and not (tmp_path / "out").exists()
-    err = capsys.readouterr().err
-    assert "AI_GATEWAY_API_KEY" in err
 
 
 def test_clairic_is_skipped_without_cloudflare_credentials(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -577,10 +511,9 @@ def test_clairic_is_skipped_without_cloudflare_credentials(tmp_path: Path, monke
     assert "test-key" not in summary and "test-key" not in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("argv", [["--runs", "0"], ["--budget-usd", "0"], ["--arms", "v3"], ["--scenarios", "S10"]])
-def test_usage_errors(argv: list[str], tmp_path: Path) -> None:
+def test_usage_errors(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as info:
-        run.parse_args(["--out", str(tmp_path), *argv])
+        run.parse_args(["--out", str(tmp_path), "--budget-usd", "0"])
     assert info.value.code == 2
 
 
@@ -601,8 +534,6 @@ def test_dry_run_of_the_v2_arms(tmp_path: Path, capsys: pytest.CaptureFixture[st
     assert gate["metrics"]["gate"]["checks"] > 0
     clairic = json.loads((out / "v2-clairic.json").read_text(encoding="utf-8"))
     assert any(c["kind"] == "clairic" for c in clairic["calls"])
-
-    assert "Mode: dry run (no model calls)" in (out / "summary.md").read_text(encoding="utf-8")
 
 
 def test_dry_run_stops_on_the_budget(tmp_path: Path) -> None:

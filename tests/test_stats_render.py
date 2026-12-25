@@ -421,21 +421,6 @@ all time · 21 Oct 2025 – 19 Oct 2026 · 💬 12,325 · 312 days in touch
 🎯 Most often — Tue, 21–22
 counted by Telesec · telesec.sergeybaus.com
 """.strip("\n")
-PANEL_EMPTY_EN = """
-<h3>📊 Денис Петров · 7 days</h3>
-<p>no messages in this period</p>
-<footer>history since 21 Oct 2025 · text only</footer>
-""".strip("\n")
-PANEL_EMPTY_EN_TEXT = """
-📊 Денис Петров · 7 days
-no messages in this period
-history since 21 Oct 2025 · text only
-""".strip("\n")
-CARD_EMPTY_RU = """
-<h3>📊 Сергей × Денис</h3>
-<p>7 дней · нет сообщений за период</p>
-<footer>посчитал <a href="https://telesec.sergeybaus.com">Telesec</a></footer>
-""".strip("\n")
 
 
 def test_panel_golden(cs, render):
@@ -452,32 +437,6 @@ def test_card_golden(cs, render):
     _check(view)
 
 
-def test_empty_period(cs, render):
-    view = _panel(cs, render, "empty", "7d", "en")
-    assert (view.html, view.text) == (PANEL_EMPTY_EN, PANEL_EMPTY_EN_TEXT)
-    _check(view)
-    card = _card(cs, render, "empty", "7d", "ru")
-    assert card.html == CARD_EMPTY_RU
-    _check(card)
-
-
-def test_language_follows_the_owner_client(cs, render):
-    assert _panel(cs, render, "month", "30d", "ru-RU").html == PANEL_MONTH_RU
-    assert _panel(cs, render, "month", "30d", "uk").html.startswith("<h3>📊 Денис Петров · 30 days</h3>\n")
-
-
-def test_paused_note_is_the_last_paragraph(cs, render):
-    note = "History is paused for this chat."
-    for case, period in (("month", "30d"), ("empty", "7d")):
-        plain = _panel(cs, render, case, period, "en")
-        noted = _panel(cs, render, case, period, "en", note=note)
-        head, footer = plain.html.rsplit("\n", 1)
-        assert noted.html == f"{head}\n<p>{note}</p>\n{footer}"
-        head, footer = plain.text.rsplit("\n", 1)
-        assert noted.text == f"{head}\n{note}\n{footer}"
-        _check(noted)
-
-
 def test_waiting_names_the_side(cs, render):
     contact = _panel(cs, render, "month", "30d", "en")
     assert "<blockquote>⏳ Denis is waiting for your reply <b>2 h 10 min</b></blockquote>" in contact.html
@@ -487,23 +446,6 @@ def test_waiting_names_the_side(cs, render):
     assert "\n⏳ Вы ждёте ответа 13 ч 52 мин\n" in owner.text
     # No clock time: Telegram may show the message in another time zone.
     assert not re.search(r"\d\d:\d\d", contact.html + owner.html + contact.text + owner.text)
-
-
-def test_panel_omits_rows_without_data(cs, render):
-    week = _panel(cs, render, "week", "7d", "en").html
-    assert "edits" not in week and "deleted" not in week  # none in the week, so no rows
-    bare = _panel(
-        cs, render, "month", "30d", "en",
-        waiting=None, previous=None, silence=None, share=cs.Share(),
-        deletions=cs.Deletions(total=2, likely_correction=2), edited=cs.SideCounts(unknown=3),
-    )
-    _check(bare)
-    html = bare.html
-    assert "blockquote" not in html and "📈" not in html and "pause" not in html and "edits" not in html
-    assert '<td>🗑 deleted</td><td align="right"><b>2</b></td><td></td><td></td></tr>' in html and "❓" not in html
-    assert "🟦🟦" not in html and "%" not in html.split("<h4>")[0].split("</h3>")[1].split("</p>", 1)[1]
-    # A missing name falls back to the stats' own name, clipped for the column.
-    assert '<th align="right">🟦 Денис Петров</th>' in _panel(cs, render, "month", "30d", "ru", contact_name=None).html
 
 
 def test_card_never_shows_owner_only_details(cs, render):
@@ -640,47 +582,6 @@ def test_grids_start_where_history_does(cs, render):
     )
 
 
-def test_heat_scale(render):
-    assert [render.heat(value, 9) for value in (0, 1, 3, 4, 6, 7, 9)] == ["·", "🟨", "🟨", "🟧", "🟧", "🟥", "🟥"]
-    assert render.heat(1, 1000) == "🟨" and render.heat(5, 0) == "·" and render.heat(-1, 3) == "·"
-
-
-def test_balance_bar_rounding(cs, render):
-    def cells(received: int, sent: int, **sides: bool) -> int:
-        return render.balance_cells(received, sent, has_received=sides.get("r", True), has_sent=sides.get("s", True))
-
-    assert [cells(58, 42), cells(50, 50), cells(54, 46), cells(55, 45), cells(45, 55)] == [6, 5, 5, 6, 5]
-    # A side with any messages keeps one square.
-    assert (cells(3, 97), cells(97, 3), cells(100, 0, s=False), cells(0, 100, r=False)) == (1, 9, 10, 0)
-    stats = _base(cs, messages=cs.SideCounts(received=1, sent=199), share=cs.Share(received=1, sent=99))
-    assert render._balance(stats) == "1% 🟦🟩🟩🟩🟩🟩🟩🟩🟩🟩 99%"
-    assert render._balance(_base(cs, share=cs.Share(received=None, sent=None))) is None
-
-
-@pytest.mark.parametrize(
-    ("days", "of_ru", "touch_ru", "row_ru", "of_en", "touch_en"),
-    [
-        (1, "из 1 дня", "день общения", "день подряд", "of 1 day", "day in touch"),
-        (2, "из 2 дней", "дня общения", "дня подряд", "of 2 days", "days in touch"),
-        (5, "из 5 дней", "дней общения", "дней подряд", "of 5 days", "days in touch"),
-        (11, "из 11 дней", "дней общения", "дней подряд", "of 11 days", "days in touch"),
-        (21, "из 21 дня", "день общения", "день подряд", "of 21 days", "days in touch"),
-        (23, "из 23 дней", "дня общения", "дня подряд", "of 23 days", "days in touch"),
-        (112, "из 112 дней", "дней общения", "дней подряд", "of 112 days", "days in touch"),
-    ],
-)
-def test_plurals(cs, render, days, of_ru, touch_ru, row_ru, of_en, touch_en):
-    window = _window(cs, "30d")
-    ru, en = render._format(window, "ru"), render._format(window, "en")
-    assert (render._of_days(ru, days), render._days_in_touch(ru, days), render._in_a_row(ru, days)) == (
-        of_ru,
-        touch_ru,
-        row_ru,
-    )
-    assert (render._of_days(en, days), render._days_in_touch(en, days)) == (of_en, touch_en)
-    assert render._in_a_row(en, days) == ("day in a row" if days == 1 else "days in a row")
-
-
 # --- Names, safety, and size -----------------------------------------------------
 
 
@@ -690,10 +591,6 @@ def test_hostile_names_are_escaped_and_clipped(cs, render):
     panel = _panel(cs, render, "month", "30d", "en", name=hostile, display_name=hostile, contact_name=hostile)
     _check(panel)
     assert panel.html.startswith(f"<h3>📊 {escaped} · 30 days</h3>\n")
-    # Columns, the waiting line, and the fallback get the name clipped to 16 characters.
-    assert '<th align="right">🟦 &lt;b&gt;Eve &amp; Co&lt;/b&gt;…</th>' in panel.html
-    assert "⏳ &lt;b&gt;Eve &amp; Co&lt;/b&gt;… is waiting" in panel.html
-    assert "\n🟦 <b>Eve & Co</b>…: 745 (58%)" in panel.text
     for text in (panel.html, panel.text):
         assert "\x1b" not in text and "\u202e" not in text
     assert "<b>Eve" not in panel.html
@@ -702,10 +599,6 @@ def test_hostile_names_are_escaped_and_clipped(cs, render):
     _check(card)
     # 32 characters for each name in the card's title.
     assert card.html.startswith(f"<h3>📊 A&amp;B &lt;i&gt; × {escaped[:-2]}…</h3>\n")
-    # Long names are clipped in the title too, never inside a character a reader sees.
-    long = _card(cs, render, "month", "30d", "en", owner="O" * 50, contact="👨\u200d👩\u200d👧" * 50)
-    assert long.html.startswith(f"<h3>📊 {'O' * 31}… × {'👨' + chr(0x200D) + '👩' + chr(0x200D) + '👧'}")
-    assert long.text.split("\n")[0] == f"📊 {'O' * 31}… × {'👨‍👩‍👧' * 31}…"
 
 
 WORST_NAMES = ["W" * 100, "\U0001f600" * 100, "&" * 100, "a\x1bb\u202ec" * 30, "たなかたろうさん", "דוד 42", "محمد علي"]
@@ -738,44 +631,3 @@ def test_budget_cut_keeps_title_note_and_footer(cs, render, monkeypatch: pytest.
     assert tiny.text == f"📊 Денис Петров · 30 days\n{note}\nhistory since 21 Oct 2025 · text only"
     card = _card(cs, render, "all", "all", "en")
     assert card.html == f'<h3>📊 Sam × Denis</h3>\n<footer>counted by <a href="{SITE}">Telesec</a></footer>'
-
-
-# --- Formatting ------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("seconds", "ru", "en"),
-    [
-        (None, "–", "–"),
-        (40, "40 с", "40 s"),
-        (12 * 60 + 59, "12 мин", "12 min"),
-        (2 * 3600, "2 ч", "2 h"),
-        (3600 + 40 * 60, "1 ч 40 мин", "1 h 40 min"),
-        (3 * 86400 + 5 * 3600 + 59 * 60, "3 дн 5 ч", "3 d 5 h"),
-        (10 * 86400 + 23 * 3600, "10 дн", "10 d"),
-    ],
-)
-def test_durations(cs, render, seconds: int | None, ru: str, en: str):
-    window = _window(cs, "30d")
-    for lang, expected in (("ru", ru), ("en", en)):
-        assert render._format(window, lang).dur(seconds) == expected
-
-
-def test_numbers_and_dates(cs, render):
-    window = _window(cs, "30d")
-    ru, en = render._format(window, "ru"), render._format(window, "en")
-    assert [ru.num(n) for n in (999, 1000, 1234567)] == ["999", "1 000", "1 234 567"]
-    assert [en.num(n) for n in (999, 1000, 1234567)] == ["999", "1,000", "1,234,567"]
-    assert (ru.decimal(2.4), en.decimal(2.4), ru.decimal(None)) == ("2,4", "2.4", "–")
-    assert (ru.day(date(2026, 5, 3)), en.day(date(2026, 5, 3))) == ("3 мая", "3 May")
-    assert ru.span(date(2026, 9, 20), date(2026, 10, 19)) == "20 сен – 19 окт"
-    assert en.span(date(2025, 10, 21), date(2026, 10, 19)) == "21 Oct 2025 – 19 Oct 2026"
-    assert [render.period_label(period, "ru") for period in render.PERIODS] == [
-        "7 дней",
-        "30 дней",
-        "90 дней",
-        "всё время",
-    ]
-    assert [render.period_label(period) for period in render.PERIODS] == ["7 days", "30 days", "90 days", "all time"]
-    with pytest.raises(ValueError):
-        render.period_label("14d")

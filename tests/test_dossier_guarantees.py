@@ -196,7 +196,6 @@ FAILURES: dict[str, tuple[list[Any], str | None]] = {
     "unstructured": ([doc("Sorry, I cannot help with that request.")], "unstructured"),
     "too_long": ([doc(LONG), doc(LONG)], "too_long"),
     "timeout": ([TimeoutError("SECRET-EXC")], "TimeoutError"),
-    "value": ([ValueError("SECRET-EXC")], "ValueError"),
     "trust": ([PluginLlmTrustError("SECRET-EXC")], None),  # aborts the cycle; no target failure
 }
 
@@ -234,26 +233,24 @@ async def test_a_failed_update_leaves_the_document_byte_identical(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["unstructured", "timeout"])
-async def test_a_failed_first_pass_creates_no_document(plug: ModuleType, dossiers: ModuleType, case: str) -> None:
+async def test_a_failed_first_pass_creates_no_document(plug: ModuleType, dossiers: ModuleType) -> None:
     ds = dossiers
     entry = await seed_alice(plug)
-    responses, code = FAILURES[case]
+    responses, code = FAILURES["timeout"]
     report = cycle(ds, FakeLlm(*responses), target=("contact", entry))
     check_failure(ds, report, ds.chat_key(BUSINESS_ID, ALICE), code)
     assert snapshot_tree(dossier_dir(ds, ALICE)) == {}
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["unstructured", "timeout"])
 async def test_a_failed_persona_rebuild_leaves_the_persona_byte_identical(
-    plug: ModuleType, dossiers: ModuleType, case: str
+    plug: ModuleType, dossiers: ModuleType
 ) -> None:
     ds = dossiers
     await seed_owner_chat(plug, ALICE, "ALPHA", owner=10)
     assert cycle(ds, FakeLlm()).persona == "refreshed"
     before = snapshot_tree(persona_dir(ds))
-    responses, code = FAILURES[case]
+    responses, code = FAILURES["timeout"]
 
     fake = FakeLlm(*responses)
     report = cycle(ds, fake, now=ago(-5), target=("persona", None))

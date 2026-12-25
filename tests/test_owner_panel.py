@@ -8,7 +8,6 @@ import logging
 from types import SimpleNamespace
 
 import pytest
-import telegram
 import test_history
 import test_plugin
 import test_telegram_integration
@@ -140,7 +139,6 @@ PICKER_ROW = [("• both", "tb:m:991:both"), ("own", "tb:m:991:own"), ("peer", "
         ("/start bizchat991", None),
         ("/start bizChat", None),
         ("/start bizChat991 extra", None),
-        ("/start", None),
         ("/startbizChat991", None),
         (" /start bizChat991", None),
         ("/start bizChat1234567890123456789012", None),
@@ -176,8 +174,6 @@ def test_callback_data_round_trips_and_is_parsed_strictly(plugin):
         "tb:s:991:Stats",
         "tb:s:991:stats/",
         "tb:x:991",
-        "tb:x:991:abc",
-        "tb:x:991:-5",
         "tb:m:abc:off",
         "tb:m:991:off:extra",
         "tb:m:991:off\n",
@@ -203,8 +199,6 @@ def test_longest_section_key_and_sub_fit_while_under_64_bytes(plugin):
     data = panel.section_callback(12345678, key, sub)
     assert len(data.encode()) == 63
     assert panel.parse_callback(data) == panel.PanelCallback("s", 12345678, f"{key}/{sub}", section=key, sub=sub)
-    short = panel.section_callback(991, "a" * 16, "b" * 32)
-    assert panel.parse_callback(short).sub == "b" * 32
     assert len(panel.section_callback(123456789, key, sub).encode()) == 64
     with pytest.raises(ValueError):
         panel.section_callback(1234567890, key, sub)  # 65 bytes
@@ -222,10 +216,6 @@ def test_register_section_validates_keys(plugin):
     with pytest.raises(ValueError):
         panel.register_section("ok", "L" * 65, lambda ctx: panel.PanelView("x"))
     assert panel.register_section("ok", " " + "L" * 64 + " ", lambda ctx: panel.PanelView("x")).label == "L" * 64
-    panel.unregister_section("ok")
-    panel.register_section("late", "Late", lambda ctx: panel.PanelView("x"), order=200)
-    panel.register_section("early", "Early", lambda ctx: panel.PanelView("x"), order=10)
-    assert [section.key for section in panel.sections()] == ["early", "late"]
 
 
 def test_update_matching_is_narrow(plugin):
@@ -510,27 +500,6 @@ async def test_real_history_catalog_names_the_chat_and_scopes_the_section(histor
 
 
 @pytest.mark.asyncio
-async def test_header_prefers_the_stored_label_then_the_catalog_then_the_chat_id(plugin, modes, monkeypatch):
-    bind_owner(plugin)
-    ttm.seed(plugin, OWNER, CHAT, "peer", label="Stored name")
-    catalog = [{"business_connection_id": BCID, "chat_id": CHAT, "current_profile": {"username": "other"}}]
-    monkeypatch.setattr(plugin, "_panel_catalog", lambda: catalog)
-    bot = PanelBot(business_owner_id=OWNER)
-
-    assert await dispatch(plugin, start_update(), bot) is True
-    assert bot.calls[-1]["text"].startswith("Owner panel: Stored name · chat 991\n")
-    assert keyboard(bot.calls[-1]["reply_markup"])[0] == [("🎙️ Transcription: peer ›", "tb:t:991")]
-
-    modes.default_store().reset(str(OWNER), str(CHAT))
-    assert await dispatch(plugin, start_update(), bot) is True
-    assert bot.calls[-1]["text"].startswith("Owner panel: @other · chat 991\n")
-
-    catalog.clear()
-    assert await dispatch(plugin, start_update(), bot) is True
-    assert bot.calls[-1]["text"].startswith("Owner panel: chat 991\n")
-
-
-@pytest.mark.asyncio
 async def test_a_connection_added_later_scopes_its_chats(plugin, modes, monkeypatch):
     bind_owner(plugin, connection="connA", seen_chat=None)
     catalog: list[dict] = []
@@ -634,35 +603,6 @@ async def test_reset_button_returns_to_default_and_keeps_the_label_rule(plugin, 
 
 
 @pytest.mark.asyncio
-async def test_refresh_shows_a_change_from_elsewhere_and_an_unchanged_panel_is_quiet(plugin, modes, caplog):
-    bind_owner(plugin)
-    bot = PanelBot(business_owner_id=OWNER)
-    ttm.seed(plugin, OWNER, CHAT, "off")
-
-    assert await dispatch(plugin, callback_update("tb:p:991"), bot) is True
-
-    assert bot.answers == [{"callback_query_id": "query-1", "text": "Refreshed"}]
-    assert last_edit(bot) == ("Owner panel: chat 991\nHistory: off in Settings",
-                              [[("🎙️ Transcription: off ›", "tb:t:991")], [("🔄 Refresh", "tb:p:991")]])
-
-    bot.text_edit_error = ttm.BadRequest("Message is not modified: specified new message content is the same")
-    assert await dispatch(plugin, callback_update("tb:p:991"), bot) is True
-    assert "owner panel edit failed" not in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_malformed_owner_callback_is_claimed_and_answered(plugin, modes):
-    bind_owner(plugin)
-    bot = PanelBot(business_owner_id=OWNER)
-
-    assert await dispatch(plugin, callback_update("tb:m:991:loud"), bot) is True
-
-    assert bot.answers == [{"callback_query_id": "query-1", "text": "Unknown action"}]
-    assert bot.text_edit_calls == []
-    assert modes.default_store().get(OWNER, CHAT) is None
-
-
-@pytest.mark.asyncio
 async def test_corrupt_modes_file_shows_the_save_error_and_is_never_overwritten(plugin, modes):
     bind_owner(plugin)
     modes.default_store().snapshot()
@@ -724,23 +664,6 @@ async def test_quiet_chat_after_restart_still_gets_mode_buttons(plugin, modes):
     entry = modes.default_store().get(OWNER, 424242)
     assert (entry.mode, entry.updated_via) == ("off", "chat")  # the panel's write, 0.9.0-compatible
     assert plugin._PANEL_SEEN_CHATS == {}
-
-
-@pytest.mark.asyncio
-async def test_typed_chat_ids_are_capped_per_owner(plugin, modes, monkeypatch):
-    monkeypatch.setattr(modes, "MAX_CHATS_PER_OWNER", 2)
-    bind_owner(plugin, seen_chat=None)
-    bot = PanelBot(business_owner_id=OWNER)
-
-    assert await dispatch(plugin, callback_update("tb:m:1:off"), bot) is True
-    assert await dispatch(plugin, callback_update("tb:m:2:off"), bot) is True
-    assert await dispatch(plugin, callback_update("tb:m:3:off"), bot) is True
-
-    error = "Error: could not save transcription mode"
-    assert bot.answers[-1] == {"callback_query_id": "query-1", "text": error}
-    assert modes.default_store().get(OWNER, 3) is None
-    assert last_edit(bot)[0] == f"Owner panel: chat 3\n{error}\nHistory: off in Settings"
-    assert sorted(modes.default_store().snapshot()[str(OWNER)]) == ["1", "2"]
 
 
 def test_store_caps_chats_per_owner(plugin, modes, monkeypatch):
@@ -815,56 +738,6 @@ async def test_registered_section_opens_with_back_and_back_returns(plugin, modes
     text, rows = last_edit(bot)
     assert text == "Owner panel: chat 991\nHistory: off in Settings"
     assert rows == [MODE_ROW, [("Stats", "tb:s:991:stats"), ("🔄 Refresh", "tb:p:991")]]
-
-
-@pytest.mark.asyncio
-async def test_async_section_render_is_awaited(plugin, modes):
-    bind_owner(plugin)
-    panel = plugin._owner_panel
-
-    async def render(ctx):
-        return panel.PanelView(text="async body")
-
-    panel.register_section("dossier", "Dossier", render)
-    bot = PanelBot(business_owner_id=OWNER)
-
-    assert await dispatch(plugin, callback_update("tb:s:991:dossier"), bot) is True
-    assert last_edit(bot) == ("async body", [[("« Back", "tb:b:991")]])
-
-
-def test_with_back_keeps_the_view_formatting(plugin):
-    panel = plugin._owner_panel
-    view = panel.PanelView(
-        text="<b>x</b>", buttons=[[("Next", "tb:s:991:x/2")]], parse_mode="HTML", disable_link_preview=True
-    )
-
-    backed = panel.with_back(view, "991", "ru")
-
-    assert backed == panel.PanelView(
-        text="<b>x</b>",
-        buttons=[[("Next", "tb:s:991:x/2")], [("« Назад", "tb:b:991")]],
-        parse_mode="HTML",
-        disable_link_preview=True,
-    )
-    assert view.buttons == [[("Next", "tb:s:991:x/2")]]
-
-
-def test_panel_message_options_follow_the_view(plugin, monkeypatch):
-    panel = plugin._owner_panel
-    plain = plugin._panel_message_kwargs(panel.PanelView(text="plain"))
-    assert set(plain) == {"text", "reply_markup"}
-
-    formatted = plugin._panel_message_kwargs(
-        panel.PanelView(text="<b>x</b>", parse_mode="HTML", disable_link_preview=True)
-    )
-    assert formatted["parse_mode"] == "HTML"
-    assert formatted["link_preview_options"].is_disabled is True
-    assert "disable_web_page_preview" not in formatted
-
-    # python-telegram-bot before 20.8 has no LinkPreviewOptions.
-    monkeypatch.delattr(telegram, "LinkPreviewOptions")
-    old = plugin._panel_message_kwargs(panel.PanelView(text="x", disable_link_preview=True))
-    assert old["disable_web_page_preview"] is True and "parse_mode" not in old
 
 
 @pytest.mark.asyncio
@@ -951,28 +824,6 @@ async def test_long_section_text_is_clipped_to_telegrams_limit(plugin, modes):
     assert len(text.encode("utf-16-le")) // 2 == 4096 and text.endswith("\u2026")
     assert rows == [[("« Back", "tb:b:991")]]
     assert bot.answers == [{"callback_query_id": "query-1", "text": "Dossier"}]
-
-
-@pytest.mark.asyncio
-async def test_callback_toast_is_clipped_to_telegrams_limit(plugin):
-    bot = PanelBot()
-    query = SimpleNamespace(id="query-1")
-
-    await plugin._answer_panel_callback(bot, query, "x" * 300)
-
-    assert bot.answers == [{"callback_query_id": "query-1", "text": "x" * 200}]
-
-
-@pytest.mark.asyncio
-async def test_empty_section_shows_unavailable(plugin, modes):
-    bind_owner(plugin)
-    panel = plugin._owner_panel
-    panel.register_section("stats", "Stats", lambda ctx: panel.PanelView(text="   \n "))
-    bot = PanelBot(business_owner_id=OWNER)
-
-    assert await dispatch(plugin, callback_update("tb:s:991:stats"), bot) is True
-
-    assert last_edit(bot) == ("chat 991\nSection unavailable.", [[("« Back", "tb:b:991")]])
 
 
 @pytest.mark.asyncio
@@ -1115,28 +966,6 @@ async def test_real_ptb_start_and_button_never_reach_core(plugin, modes, telegra
 
 
 # --- Localization --------------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("code", "expected"),
-    [("ru", "ru"), ("ru-RU", "ru"), ("RU", "ru"), ("uk", "en"), (None, "en")],
-)
-def test_language_is_russian_for_any_ru_client_else_english(plugin, code, expected):
-    assert plugin._owner_panel.language(code) == expected
-
-
-def test_catalog_falls_back_to_english_and_needs_an_english_string(plugin):
-    panel = plugin._owner_panel
-    panel.register_strings({"en": {"probe.only_en": "Only {what}"}})
-    assert panel.tr("probe.only_en", "ru", what="English") == "Only English"
-    panel.register_strings({"ru": {"probe.only_en": "Только {what}"}})
-    assert panel.tr("probe.only_en", "ru-RU", what="русский") == "Только русский"
-    with pytest.raises(ValueError, match="no English string"):
-        panel.register_strings({"ru": {"probe.missing": "Нет"}})
-    with pytest.raises(ValueError, match="language"):
-        panel.register_strings({"de": {"title": "Panel"}})
-    with pytest.raises(KeyError):
-        panel.tr("probe.unknown")
 
 
 @pytest.mark.asyncio

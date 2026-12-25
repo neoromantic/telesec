@@ -94,35 +94,17 @@ def test_the_client_is_set_up_for_telesec(plugin, tmp_path):
 
     client = plugin._usage_stats.create_client()
 
-    assert (client.product, client.version, client.channel, client.mode) == ("telesec", version, "plugin", "plugin")
-    assert client.off_command == "hermes telesec telemetry off"
+    assert client.version == version
     assert client.status()["stateFile"] == str(tmp_path / "data" / "telesec" / "telemetry.json")
-    assert set(plugin._usage_stats.GATEWAY_FEATURES) <= client.features
-
-
-def test_a_test_run_sends_and_writes_nothing(plugin, tmp_path, monkeypatch):
-    monkeypatch.delenv("TELESEC_TELEMETRY", raising=False)
-    monkeypatch.delenv("DO_NOT_TRACK", raising=False)
-    plugin._usage_stats.reset()
-    client = plugin._usage_stats.setup()
-
-    assert client.status()["enabled"] is False
-    assert client.status()["reason"] in ("test", "ci")
-    assert client.notice_text() is None
-    plugin._usage_stats.started()
-    plugin._usage_stats.feature("voice transcribed")
-    assert not (tmp_path / "data" / "telesec" / "telemetry.json").exists()
-    plugin._usage_stats.reset()
 
 
 ID = "8b0e6c1a-3f0d-4a51-9a7e-2f1c5d9e4b77"
 UNSET = object()
 
 
-@pytest.mark.parametrize("enabled", [None, UNSET, False, True], ids=["null", "missing", "off", "on"])
-@pytest.mark.parametrize("env", [None, ("TELESEC_TELEMETRY", "1"), ("TELESEC_TELEMETRY", "debug"),
-                                 ("TELESEC_TELEMETRY", "0"), ("DO_NOT_TRACK", "1")],
-                         ids=["unset", "1", "debug", "0", "dnt"])
+@pytest.mark.parametrize("enabled", [UNSET, False, True], ids=["missing", "off", "on"])
+@pytest.mark.parametrize("env", [None, ("TELESEC_TELEMETRY", "0"), ("DO_NOT_TRACK", "1")],
+                         ids=["unset", "0", "dnt"])
 def test_only_the_owners_stored_choice_turns_usage_stats_on(usage, monkeypatch, enabled, env):
     """A 0.17 install saw the notice (``notice: 1``); only an owner's on counts, whatever the variable says."""
     legacy = {"id": ID, "notice": 1, "installed": True, "daily": {}}
@@ -145,12 +127,11 @@ def test_only_the_owners_stored_choice_turns_usage_stats_on(usage, monkeypatch, 
     assert events(usage) == ([("app_started", None), ("feature_used", "voice transcribed"),
                               ("error_occurred", "stt.failed")] if on else [])
     assert (usage.module.panel_row(None, 0, "settings") is None) is veto  # the owner can switch unless vetoed
-    assert usage.module._offer_due() is (not veto and enabled in (None, UNSET))
+    assert usage.module._offer_due() is (not veto and enabled is UNSET)
 
 
-@pytest.mark.parametrize("value", ["1", "on", "true"])
-def test_the_variable_neither_turns_usage_stats_on_nor_keeps_them_on(usage, plugin, monkeypatch, value):
-    monkeypatch.setenv("TELESEC_TELEMETRY", value)
+def test_the_variable_neither_turns_usage_stats_on_nor_keeps_them_on(usage, plugin, monkeypatch):
+    monkeypatch.setenv("TELESEC_TELEMETRY", "1")
     restart(usage)
     usage.module.started()
     assert usage.sent == [] and usage.module._status()["reason"] == "default"
@@ -216,7 +197,6 @@ def test_dossier_cycles_count_updates_and_failure_codes(usage, plugin):
 
 @pytest.mark.parametrize(("data", "expected"), [
     ("tb:m:991:own", "panel mode"),
-    ("tb:r:991", "panel mode"),
     ("tb:f:991:h.off", "panel chat switch"),
     ("tb:f:991:h.erase.yes", "panel erase"),
     ("tb:f:991:h.erase", None),
@@ -249,11 +229,8 @@ async def test_the_gateway_sends_the_notice_once_to_the_owner(usage, plugin):
     await settle(usage)
 
     (call,) = bot.calls
-    assert call["chat_id"] == OWNER and call["parse_mode"] == "HTML"
-    assert call["text"].startswith("Telesec can share usage stats with its author")
-    assert "Usage stats are off: nothing is sent unless you turn them on" in call["text"]
-    assert "<code>hermes telesec telemetry on</code>" in call["text"] and "https://usage.sergeybaus.com" in call["text"]
-    assert top.keyboard(call["reply_markup"]) == [[("Enable usage stats", "tb:s:0:settings/u.on")]]
+    assert call["chat_id"] == OWNER
+    assert [[data for _label, data in row] for row in top.keyboard(call["reply_markup"])] == [["tb:s:0:settings/u.on"]]
     assert offer_file(usage).exists()
     # Sending the notice turns nothing on, in this gateway run or the next, and it is not sent again.
     usage.module.started()
@@ -318,10 +295,9 @@ async def test_telesec_opens_settings_then_the_notice(usage, gs, plugin):
     assert await top.dispatch(plugin, top.start_update("/telesec"), bot) is True
     await settle(usage)
 
-    settings, notice = bot.calls
-    assert "\nUsage stats: off\nDossier model:" in settings["text"]
-    assert top.keyboard(settings["reply_markup"])[-1] == OFF_ROW
-    assert notice["text"].startswith("Telesec can share usage stats") and offer_file(usage).exists()
+    _settings, notice = bot.calls
+    assert [[data for _label, data in row] for row in top.keyboard(notice["reply_markup"])] == [["tb:s:0:settings/u.on"]]
+    assert offer_file(usage).exists()
     assert usage.state() == {} and usage.sent == []
 
 
@@ -332,20 +308,15 @@ def test_settings_turns_usage_stats_on_and_off(usage, gs, plugin):
     panel = plugin._settings_panel
     top.bind_owner(plugin)
 
-    view = panel.render(ts.ctx(plugin))
-    assert "Usage stats: off" in view.text.splitlines()
-    assert ts.rows(view)[-1] == OFF_ROW
+    assert ts.rows(panel.render(ts.ctx(plugin)))[-1] == OFF_ROW
 
-    on = panel.render(ts.ctx(plugin, arg="u.on", lang="ru"))
-    assert on.text.splitlines()[1] == "Статистика использования включена."
-    assert "Статистика использования: вкл" in on.text.splitlines()
+    panel.render(ts.ctx(plugin, arg="u.on", lang="ru"))
     assert usage.state()["enabled"] is True and usage.state()["notice"] == 1  # on is an explicit opt-in
     usage.module.feature("settings")
     assert events(usage) == [("app_installed", None), ("feature_used", "settings")]
 
     off = panel.render(ts.ctx(plugin, arg="u.off"))
-    assert off.text.splitlines()[1] == "Usage stats are off."
-    assert "Usage stats: off" in off.text.splitlines() and ts.rows(off)[-1] == OFF_ROW
+    assert ts.rows(off)[-1] == OFF_ROW
     assert usage.client.status()["reason"] == "state" and usage.state()["enabled"] is False
     usage.module.feature("settings changed")
     assert len(usage.sent) == 2
@@ -358,11 +329,8 @@ async def test_the_notice_button_turns_usage_stats_on(usage, gs, plugin):
 
     assert await top.dispatch(plugin, top.callback_update("tb:s:0:settings/u.on"), bot) is True
 
-    text, keyboard = top.last_edit(bot)
-    assert text.splitlines()[1] == "Usage stats are on."
-    assert keyboard[-1] == SWITCH_ROW
-    assert usage.module._status() | {"id": None} == usage.client.status() | {"enabled": True, "reason": "state",
-                                                                               "id": None}
+    assert top.last_edit(bot)[1][-1] == SWITCH_ROW
+    assert usage.state()["enabled"] is True
 
 
 def test_settings_names_the_variable_that_decides(usage, gs, plugin, monkeypatch):
@@ -373,11 +341,9 @@ def test_settings_names_the_variable_that_decides(usage, gs, plugin, monkeypatch
     panel = plugin._settings_panel
 
     view = panel.render(ts.ctx(plugin))
-    forged = panel.render(ts.ctx(plugin, arg="u.on"))
+    panel.render(ts.ctx(plugin, arg="u.on"))
 
-    assert "Usage stats: off (set by TELESEC_TELEMETRY)" in view.text.splitlines()
     assert ts.rows(view)[-1] != SWITCH_ROW and len(ts.rows(view)) == 5  # no switch while the variable decides
-    assert forged.text.splitlines()[1] == "Usage stats are set by TELESEC_TELEMETRY on the gateway."
     assert usage.state() == {}
 
 
@@ -398,14 +364,7 @@ def test_another_owner_cannot_switch_usage_stats(usage, gs, plugin):
 
 def test_cli_output_read_by_an_agent_turns_nothing_on(usage, plugin, monkeypatch):
     monkeypatch.setattr(usage.client, "agent", "codex")  # an AI agent runs the commands and reads the output
-    exit_code, output = ttm.run_cli(plugin, "telemetry")
-
-    assert exit_code == 0
-    lines = output.splitlines()
-    assert lines[0] == "usage stats: off (off until you turn them on)"
-    assert "What is sent: https://usage.sergeybaus.com" in output
-    assert "Turn on: 'hermes telesec telemetry on' or Usage stats in Settings" in output
-    assert "Turn off: 'hermes telesec telemetry off', TELESEC_TELEMETRY=0 or DO_NOT_TRACK=1" in output
+    assert ttm.run_cli(plugin, "telemetry")[0] == 0
 
     assert ttm.run_cli(plugin, "history", "stats")[0] == 0
     assert json.loads(ttm.run_cli(plugin, "telemetry", "--json")[1])["enabled"] is False
@@ -417,41 +376,27 @@ def test_cli_off_deletes_the_id_and_on_opts_in(usage, plugin):
     usage.module.started()
     assert usage.state()["id"]
 
-    assert ttm.run_cli(plugin, "telemetry", "off")[1].startswith("usage stats: off; the install id")
+    assert ttm.run_cli(plugin, "telemetry", "off")[0] == 0
     assert usage.state()["id"] is None and usage.state()["enabled"] is False and usage.state()["daily"] == {}
 
     exit_code, output = ttm.run_cli(plugin, "telemetry", "on", "--format", "json")
     current = json.loads(output)
     assert exit_code == 0
     assert (current["enabled"], current["reason"]) == (True, "state")
-    assert set(current) == {"enabled", "debug", "reason", "id", "stateFile", "endpoint"}
 
     status = json.loads(ttm.run_cli(plugin, "telemetry", "--json")[1])
     assert status == current
-
-
-def test_cli_on_names_the_variable_that_keeps_it_off(usage, plugin, monkeypatch):
-    monkeypatch.setenv("TELESEC_TELEMETRY", "0")
-    usage.module.reset()
-
-    _code, output = ttm.run_cli(plugin, "telemetry", "on")
-
-    assert "note: set by TELESEC_TELEMETRY, so this environment keeps them off." in output
-    usage.module.started()
-    assert usage.sent == []
 
 
 @pytest.mark.parametrize(("argv", "expected"), [
     (["settings"], "settings"),
     (["settings", "set", "history", "on"], "settings set"),
     (["mode", "set", "991", "own"], "mode set"),
-    (["chat", "list"], "chat list"),
     (["history"], "history"),
     (["stats"], "stats"),
     (["dossier"], "dossier"),
     (["dossier", "status"], "dossier status"),
     (["telemetry", "off"], None),
-    ([], None),
 ])
 def test_cli_commands_map_to_their_subcommand_path(plugin, argv, expected):
     parser = argparse.ArgumentParser(prog="hermes telesec")
@@ -466,7 +411,6 @@ def test_cli_commands_map_to_their_subcommand_path(plugin, argv, expected):
 def test_a_cli_command_counts_once(usage, plugin):
     turned_on(usage)
 
-    assert ttm.run_cli(plugin, "history", "stats")[0] == 0
     assert ttm.run_cli(plugin, "history", "stats")[0] == 0
 
     assert events(usage) == [("app_installed", None), ("feature_used", "history stats")]

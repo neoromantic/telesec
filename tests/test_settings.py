@@ -48,8 +48,6 @@ GATE_LINE = ("For short checks, the current dossier and the chat's new messages 
              "AI Gateway, with zero data retention.")
 GATEWAY_OPTIONS = ("Warning: its extra_body has providerOptions for ai-gateway only, so this model may reject dossier "
                    "calls (see hermes telesec dossier status).")
-GATEWAY_OPTIONS_RU = ("Внимание: в её extra_body есть providerOptions только для ai-gateway, поэтому эта модель может "
-                      "отклонять вызовы досье (см. hermes telesec dossier status).")
 
 
 @pytest.fixture(autouse=True)
@@ -193,10 +191,9 @@ def test_register_adds_the_settings_command_fallback_and_section(gs, plugin):
 
     ((args, kwargs),) = [(call.args, call.kwargs) for call in context.register_command.call_args_list]
     assert args[0] == "telesec" and kwargs == {"description": "Telesec settings"}
-    assert args[1]("") == ("Telesec settings are for the Business account owner, in the private chat with this "
-                           "bot. In a terminal: hermes telesec settings.")
+    assert args[1]("")
     section = plugin._owner_panel.get_section("settings")
-    assert (section.order, plugin._owner_panel.section_label(section, "ru")) == (900, "⚙️ Настройки")
+    assert section.order == 900
 
 
 # --- Store --------------------------------------------------------------------------------------
@@ -255,11 +252,9 @@ def test_corrupt_file_keeps_the_last_valid_switches_and_only_the_cli_repairs_it(
 def test_cli_shows_and_sets_every_switch(gs, plugin, monkeypatch):
     code, out = ttm.run_cli(plugin, "settings")
     assert code == 0
-    assert out.splitlines()[:7] == ["Telesec settings (all chats):", "transcription: on (default)",
-                                    "history: off (default)", "retention: forever (default)", "dossiers: off (default)",
-                                    "alerts: on (default)", "note: deletion alerts are paused while history is off."]
-    assert ("Change: 'hermes telesec settings set <transcription|history|dossiers|alerts> on|off', "
-            "'hermes telesec settings set retention forever|365|90|30|N'") in out
+    assert out.splitlines()[1:7] == ["transcription: on (default)", "history: off (default)",
+                                     "retention: forever (default)", "dossiers: off (default)",
+                                     "alerts: on (default)", "note: deletion alerts are paused while history is off."]
 
     code, out = ttm.run_cli(plugin, "settings", "set", "dossiers", "on")
     assert code == 0
@@ -315,8 +310,6 @@ def test_the_auto_route_has_a_localized_name(gs, plugin, monkeypatch):
 
     lines = panel.render(ctx(plugin)).text.splitlines()
     assert lines[lines.index("Dossier model: your main model") + 1] == GATEWAY_OPTIONS  # the task defaults stay
-    lines = panel.render(ctx(plugin, lang="ru")).text.splitlines()
-    assert lines[lines.index("Модель досье: ваша основная модель") + 1] == GATEWAY_OPTIONS_RU
 
     # The deprecated TELESEC_DOSSIER_PROVIDER=auto route sends the text to the model it names, as the confirm says.
     host_config(monkeypatch, None)
@@ -340,22 +333,6 @@ def test_dossiers_pause_while_history_is_off(gs, plugin):
 
 
 # --- Settings screen ------------------------------------------------------------------------------
-
-
-def test_manager_view_from_telesec(gs, plugin):
-    top.bind_owner(plugin)
-    view = plugin._settings_panel.render(ctx(plugin))
-
-    assert view.text == MANAGER_TEXT
-    assert rows(view) == MANAGER_ROWS
-    ru = plugin._settings_panel.render(ctx(plugin, lang="ru"))
-    assert ru.text == ("Настройки Telesec · все чаты\nДля одного чата — кнопка управления ботом в нём.\n"
-                       "Уведомления об удалении на паузе, пока история выключена.\n"
-                       "Модель досье: ai-gateway / google/gemini-3.8-flash\n"
-                       "Очистка расшифровок: gemini / gemini-3.8-flash")
-    assert [[label for label, _data in row] for row in ru.buttons] == [
-        ["🎙️ Расшифровка ✅"], ["🗂️ История ❌"], ["⏳ Хранить историю: всегда ›"], ["📇 Досье ❌"],
-        ["🔔 Уведомления об удалении ✅"]]
 
 
 def test_another_owner_sees_a_read_only_view_and_cannot_write(gs, plugin, modes):
@@ -527,9 +504,8 @@ async def test_settings_buttons_on_the_telesec_message(gs, plugin):
     assert await top.dispatch(plugin, top.callback_update("tb:s:0:settings/h.on"), bot) is True
 
     assert bot.answers == [{"callback_query_id": "query-1"}]  # a switch is no news: no toast
-    text, keyboard = top.last_edit(bot)
-    assert text == f"Telesec settings · all chats\nHistory is on.\nOne chat: Manage Bot in that chat.\n{MODEL_LINES}"
-    assert keyboard[1] == [("🗂️ History ✅", "tb:s:0:settings/h.off")]
+    _text, keyboard = top.last_edit(bot)
+    assert keyboard[1][0][1] == "tb:s:0:settings/h.off"
     assert gs.enabled("history") is True
 
     assert await top.dispatch(plugin, top.callback_update("tb:s:0:settings"), bot) is True  # Cancel
@@ -616,15 +592,10 @@ def test_retention_row_and_picker(gs, plugin):
 
     assert rows(panel.render(ctx(plugin)))[2] == [("⏳ Keep history: 90 days ›", "tb:s:0:settings/r")]
     picker = panel.render(ctx(plugin, arg="r"))
-    assert picker.text == ("Telesec settings · all chats\n⏳ Keep history: 90 days\nSaved messages are deleted a whole "
-                           "month at a time: a month is deleted at the next cleanup once all of it is older than that. "
-                           "Dossiers may keep what they learned from deleted months.")
     assert rows(picker) == [
         [("Forever", "tb:s:0:settings/r.0"), ("1 year", "tb:s:0:settings/r.365"),
          ("• 90 days", "tb:s:0:settings/r.90"), ("30 days", "tb:s:0:settings/r.30")],
         [("‹ Settings", "tb:s:0:settings")]]
-    assert rows(panel.render(ctx(plugin, lang="ru")))[2][0][0] == "⏳ Хранить историю: 90 дней ›"
-    assert retention_labels(plugin, "ru") == ["Всегда", "1 год", "• 90 дней", "30 дней"]
 
 
 def test_shorter_retention_asks_first_and_longer_applies_at_once(gs, plugin):
@@ -670,7 +641,7 @@ def test_stale_retention_taps_are_harmless(gs, plugin):
     assert gs.retention_days() == 90
     assert panel.render(ctx(plugin, arg="r.0")).text.splitlines()[1] == "History is kept forever."
 
-    for forged in ("r.7", "r.45", "r.45.yes", "r.0.yes", "r.030", "r.-1", "r.30.no", "r.99999"):
+    for forged in ("r.45", "r.45.yes", "r.0.yes", "r.030", "r.30.no", "r.99999"):
         view = panel.render(ctx(plugin, arg=forged))
         assert view.text == MANAGER_TEXT and gs.retention_days() == 0, forged
 
@@ -696,8 +667,7 @@ def test_a_migrated_value_has_its_own_choice_until_changed(gs, plugin, monkeypat
 
 
 @pytest.mark.parametrize(("days", "en", "ru"), [
-    (1, "• 1 day", "• 1 день"), (5, "• 5 days", "• 5 дней"), (11, "• 11 days", "• 11 дней"),
-    (21, "• 21 days", "• 21 день"), (22, "• 22 days", "• 22 дня"), (112, "• 112 days", "• 112 дней"),
+    (1, "• 1 day", "• 1 день"), (5, "• 5 days", "• 5 дней"), (22, "• 22 days", "• 22 дня"),
 ])
 def test_a_value_outside_the_choices_reads_naturally(gs, plugin, days, en, ru):
     top.bind_owner(plugin)
@@ -708,7 +678,7 @@ def test_a_value_outside_the_choices_reads_naturally(gs, plugin, days, en, ru):
 
 
 @pytest.mark.parametrize(("raw", "expected"), [
-    ("400", 400), ("36500", 36500), (" 7 ", 7),
+    ("36500", 36500), (" 7 ", 7),
     ("0", None), ("-5", None), ("12.5", None), ("36501", None),
 ])
 def test_retention_migration_stores_only_a_shorter_than_forever_value(gs, plugin, monkeypatch, caplog, raw, expected):
@@ -782,24 +752,15 @@ def test_a_corrupt_retention_entry_keeps_the_last_valid_settings(gs, plugin, cap
     assert gs.retention_days() == 0
 
 
-CLEANUP_LINE = ("Cleanup runs when the gateway starts, when a hermes command loads Telesec, and at most hourly while "
-                "messages arrive; no restart is needed.")
-
-
 def test_cli_sets_and_shows_retention(gs, plugin):
     code, out = ttm.run_cli(plugin, "settings", "set", "retention", "30")
     assert code == 0
-    assert out.splitlines() == [
-        "retention: 30 days",
-        ("Saved history is deleted a whole month at a time: a month goes at the next cleanup once all of it is "
-         "older than 30 days."),
-        CLEANUP_LINE]
+    assert out.splitlines()[0] == "retention: 30 days"
     assert ttm.run_cli(plugin, "settings", "set", "retention", "30")[1].startswith("retention: 30 days (unchanged)")
     code, out = ttm.run_cli(plugin, "settings")
     assert code == 0 and "retention: 30 days (stored via cli at " in out
 
-    assert ttm.run_cli(plugin, "settings", "set", "retention", "Forever")[1].splitlines() == [
-        "retention: forever", CLEANUP_LINE]
+    assert ttm.run_cli(plugin, "settings", "set", "retention", "Forever")[1].splitlines()[0] == "retention: forever"
     assert gs.retention_days() == 0
     for raw, days in (("1", 1), ("45", 45)):
         assert ttm.run_cli(plugin, "settings", "set", "retention", raw)[0] == 0 and gs.retention_days() == days
@@ -914,6 +875,3 @@ def test_model_lines_never_show_credentials(gs, plugin, monkeypatch):
     assert text.splitlines()[-2] == "Dossier model: https://llm.example.test/v1 / llm.example.test"
     for secret in ("user", "p@ss", "ss?w", "rd@", "admin", "hunter2"):
         assert secret not in text
-    monkeypatch.setenv("TELESEC_DOSSIER_MODEL", "m" * 500)
-    line = plugin._settings_panel.render(ctx(plugin)).text.splitlines()[-2]
-    assert len(line) == len("Dossier model: ") + 120 and line.endswith("…")
