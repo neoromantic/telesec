@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Loading Telesec no longer sets up the HTTPS client for feedback, which cost every `hermes` process a few milliseconds of CPU. It is now set up when a feedback note is sent.
+
 ## 0.20.3 - 2026-12-23
 
 - A new Hermes 1.0.x patch no longer blocks Telesec: `requires_hermes` is now `>=0.21.6,<1.1.0` instead of `<=1.0.8`. The newest Hermes checked is still 1.0.8; newer 1.0.x patches are allowed but not checked. Hermes 1.1.0 and later still do not load Telesec. No code changes ([record](docs/VERIFY.md#hermes-version-range-check-2026-12-23)).

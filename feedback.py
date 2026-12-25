@@ -137,9 +137,6 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None  # the 3xx surfaces as an HTTPError: a private report never goes to another URL
 
 
-_OPENER = urllib.request.build_opener(_NoRedirect)
-
-
 def payload(message: str, source: str, *, category: str | None = None, contact: str | None = None,
             version: str | None = None) -> dict[str, str]:
     body = {"product": PRODUCT, "message": message.strip(), "source": source}
@@ -159,7 +156,7 @@ def _post_once(body: dict[str, str], key: str) -> str:
         headers={"Content-Type": "application/json", "Accept": "application/json", "Idempotency-Key": key,
                  "User-Agent": f"{PRODUCT}/{body.get('version') or 'dev'}"})
     try:
-        with _OPENER.open(request, timeout=TIMEOUT) as response:
+        with urllib.request.build_opener(_NoRedirect).open(request, timeout=TIMEOUT) as response:
             status, raw = response.status, response.read(65536)
     except urllib.error.HTTPError as exc:
         if exc.code == 429:
