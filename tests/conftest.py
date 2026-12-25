@@ -8,12 +8,15 @@ thousands of them in memory.
 
 from __future__ import annotations
 
+import dataclasses
+import functools
 import os
 import socket
 import sys
 from collections.abc import Callable, Iterator
+from importlib.machinery import SourceFileLoader
 from pathlib import Path
-from types import ModuleType
+from types import CodeType, ModuleType
 from typing import Any
 
 import dossier_helpers
@@ -33,6 +36,27 @@ MODEL_KEY_ENV = (
     "CLOUDFLARE_ACCOUNT_ID",
     "CLOUDFLARE_API_TOKEN",
 )
+
+# Nearly every test loads its own copy of the plugin, and reading and compiling the same code for each
+# copy took most of that time. Code objects are immutable, so the copies share them: every copy still
+# runs its modules from scratch and gets its own classes, functions and state.
+_compile_once = functools.cache(compile)
+_load_code = SourceFileLoader.get_code
+_module_code: dict[str, CodeType | None] = {}
+
+
+def _exec_compiled_once(source: str, *namespaces: Any) -> None:
+    exec(_compile_once(source, "<string>", "exec", dont_inherit=True), *namespaces)  # noqa: S102
+
+
+def _load_code_once(loader: SourceFileLoader, name: str) -> CodeType | None:
+    if loader.path not in _module_code:
+        _module_code[loader.path] = _load_code(loader, name)
+    return _module_code[loader.path]
+
+
+dataclasses.exec = _exec_compiled_once  # @dataclass runs exec() on the source of the methods it adds
+SourceFileLoader.get_code = _load_code_once
 
 
 def _reset_history_caches() -> None:
