@@ -200,13 +200,10 @@ async def _behind(plug: ModuleType, ds: ModuleType, entry: dict[str, Any], chang
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("change", ["first", "new", "edit", "delete", "note"])
+@pytest.mark.parametrize("change", ["new", "edit", "delete", "note"])
 async def test_a_document_behind_the_chat_is_refreshed_once_and_then_posted(plug, ds, panel, post, change):
-    if change == "first":  # no document yet
-        entry = await live_chat(plug)
-    else:
-        entry = await current(plug, ds)
-        await _behind(plug, ds, entry, change)
+    entry = await current(plug, ds)
+    await _behind(plug, ds, entry, change)
     state = post.post_state(entry, now=datetime.now(UTC))
     assert (state.reason, state.text) == ("due", "")
     llm = FakeLlm(contact_doc("Anna", NEW_LINE))

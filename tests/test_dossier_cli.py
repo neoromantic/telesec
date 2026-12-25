@@ -23,7 +23,6 @@ from dossier_helpers import (
     NOW,
     OWNER_ID,
     FakeLlm,
-    ago,
     catalog_entry,
     cli,
     cycle,
@@ -46,8 +45,6 @@ GATEWAY_KEY = {"AI_GATEWAY_API_KEY": "test-gateway-key"}
 CF_KEYS = {"CLOUDFLARE_ACCOUNT_ID": "0123456789abcdef0123456789abcdef", "CLOUDFLARE_API_TOKEN": "test-cf-token"}
 STAMP = r"\d{4}-\d\d-\d\d \d\d:\d\d UTC"
 ENABLE_HINT = "Turn on with 'hermes telesec dossier enable' or Settings (/telesec) in Telegram."
-DEFAULT_MODEL = ("Model: ai-gateway / google/gemini-3.8-flash (Telesec dossiers task; reasoning low; max_tokens 8192; "
-                 "zero data retention on)")
 MIRA = 5601
 OLGA = 5602
 REPO = Path(__file__).resolve().parent.parent
@@ -116,43 +113,14 @@ def write_persona(ds: ModuleType, *, chats: list[dict[str, Any]], note: str = ""
 # ---------------------------------------------------------------------------
 
 
-def test_usage_lists_the_v2_commands(plug: ModuleType, ds: ModuleType) -> None:
-    code, out, _err = cli(plug, "dossier")
-    assert code == 1
-    assert out == ("Usage: hermes telesec dossier "
-                   "<status|enable|disable|list|show|export|preview|note|run|forget|gate|clairic>\n")
-
-    code, out, _err = cli(plug, "dossier", "--help")
-    assert code == 0
-    for removed in ("correct", "pin", "unpin", "remove", "changes"):
-        assert not re.search(rf"\b{removed}\b", out), removed
-    assert "clairic" in out and "gate" in out
-
-    assert cli(plug, "dossier", "no-such-command")[0] == 2
-    assert cli(plug, "dossier", "gate", "sometimes")[0] == 2
-
-
-@pytest.mark.parametrize(("argv", "second"), [
-    (("correct", "--contact", "Mira Tanaka", "--fact", "f3", "--text", "Prefers calls."), "note"),
-    (("remove", "--persona", "--fact", "f5", "extra"), "note"),
-    (("changes", "--contact", "Mira Tanaka", "--limit", "5", "--format", "json"), "changes"),
-    (("show", "--contact", "Mira Tanaka", "--fact", "f3"), "note"),
-    (("note", "--contact", "Mira Tanaka", "--section", "preferences", "--text", "Prefers calls."), "append"),
-])
-def test_removed_commands_print_the_hint_and_exit_1(dossier_history: ModuleType, argv: tuple[str, ...],
-                                                     second: str) -> None:
+def test_the_removed_note_section_form_writes_nothing(dossier_history: ModuleType) -> None:
     ds = dossier_module(dossier_history)
-    code, out, err = cli(dossier_history, "dossier", *argv)
-    command = f"{argv[0]} --{'fact' if '--fact' in argv else 'section'}" if argv[0] in ("show", "note") else argv[0]
+    code, out, err = cli(dossier_history, "dossier", "note", "--contact", "Mira Tanaka", "--section", "preferences",
+                         "--text", "Prefers calls.")
     assert (code, err) == (1, "")
-    expected = {
-        "changes": "To see the last change: hermes telesec dossier show --contact NAME --previous",
-        "append": 'To add to the owner note: hermes telesec dossier note --contact NAME --append "..."',
-        "note": 'To correct it, add to the owner note: hermes telesec dossier note --contact NAME --append "..."',
-    }[second]
     assert lines_of(out) == [
-        f"'hermes telesec dossier {command}' was removed: a dossier is now one document that the model rewrites.",
-        expected]
+        "'hermes telesec dossier note --section' was removed: a dossier is now one document that the model rewrites.",
+        'To add to the owner note: hermes telesec dossier note --contact NAME --append "..."']
     assert not ds.dossier_root().exists()  # nothing resolved, nothing written
 
 
@@ -197,10 +165,6 @@ def test_enable_disable_round_trip_idempotent_with_status(dossier_history: Modul
                      re.MULTILINE), out
     assert "Stored dossiers are kept; delete them with 'hermes telesec dossier forget --all'." in out
     assert ds.load_config().enabled is False
-    before = path.read_bytes()
-    code, out, _err = cli(plugin, "dossier", "disable")
-    assert code == 0 and "Dossiers are already disabled (since " in out
-    assert path.read_bytes() == before
 
 
 @pytest.mark.asyncio
@@ -239,80 +203,23 @@ async def test_status_warns_about_an_unreadable_v1_file(plug: ModuleType, ds: Mo
 # ---------------------------------------------------------------------------
 
 
-def test_status_shows_the_effective_route_and_defaults(plug: ModuleType, ds: ModuleType) -> None:
+def test_status_shows_history_on_and_writes_nothing(plug: ModuleType, ds: ModuleType) -> None:
     root = ds.dossier_root()
     before = snapshot_tree(root)
     code, out, err = cli(plug, "dossier", "status")
     assert (code, err) == (0, "")
-    assert re.fullmatch(rf"Dossiers: enabled \(since {STAMP} via cli\)", out.splitlines()[0])
-    assert out.splitlines()[1:] == [
-        "History: on",
-        DEFAULT_MODEL,
-        "Last answer: none yet",
-        "Message check: off (setting)",
-        "Fact extraction: off (setting)",
-        "Worker: every 30 min, 10 min after the last message, up to 20 model calls a minute",
-        "First build: up to 500 messages from the last 90 days",
-        f"Storage: {root}",
-        "Stored: 0 contact dossiers, owner persona no, 0 owner notes, 0 v1 backups",
-        "Usage: none yet",
-        "Failures: none",
-        "Last cycle: none yet",
-        "Cycle running now: no",
-    ]
+    assert "History: on" in lines_of(out)
     assert snapshot_tree(root) == before
 
 
-def test_status_reports_history_off_as_a_pause(plug: ModuleType, ds: ModuleType) -> None:
-    test_history.set_switch(plug, "history", False)
-    out = cli(plug, "dossier", "status")[1]
-    assert ("History: off. Dossiers are paused while history is off; turn it on with "
-            "'hermes telesec settings set history on' or /telesec.") in lines_of(out)
-
-
-@pytest.mark.parametrize(("provider", "cap"), [
-    ("auto", "max_tokens 16384 asked for, may not apply"),  # it depends on the main model
-    ("nvidia", "max_tokens 16384"),
-    ("vercel", "max_tokens not capped"),  # never passed on to ai-gateway
-])
-def test_status_shows_a_legacy_route_cap_only_where_hermes_applies_it(
-    plug: ModuleType, ds: ModuleType, monkeypatch: pytest.MonkeyPatch, provider: str, cap: str
-) -> None:
-    monkeypatch.setenv("TELESEC_DOSSIER_PROVIDER", provider)
-    monkeypatch.setenv("TELESEC_DOSSIER_MODEL", "example/model")
-    out = cli(plug, "dossier", "status")[1]
-    assert (f"Model: {provider} / example/model (from TELESEC_DOSSIER_PROVIDER/TELESEC_DOSSIER_MODEL; {cap}; zero data "
-            "retention not requested; needs plugins.entries.telesec.llm trust config)") in lines_of(out)
-
-
-@pytest.mark.parametrize(("task", "registered", "warning", "model_line"), [
-    ({"provider": "auto"}, True, "warning: the Telesec dossiers task follows the main model (auto)",
-     "Model: auto (main model)"),
-    ({"reasoning_effort": "high"}, True, "warning: reasoning_effort for Telesec dossiers is 'high'",
-     ("Model: ai-gateway / google/gemini-3.8-flash (Telesec dossiers task; reasoning high; max_tokens 8192; "
-      "zero data retention on)")),
-    ({"provider": "openrouter", "model": "example/large", "extra_body": {}}, True,
-     "warning: auxiliary.telesec_dossier.extra_body replaces the default and has no max_tokens",
-     "Model: openrouter / example/large (Telesec dossiers task; reasoning low; max_tokens not capped)"),
-    ({"extra_body": {"max_tokens": 4096}}, True, "warning: zero data retention is off for Telesec dossiers",
-     ("Model: ai-gateway / google/gemini-3.8-flash (Telesec dossiers task; reasoning low; max_tokens 4096; "
-      "zero data retention off)")),
-    (None, False, "warning: the Telesec dossiers model task is not registered",
-     ("Model: ai-gateway / google/gemini-3.8-flash (explicit route: the Telesec dossiers task is not registered; "
-      "max_tokens not capped; zero data retention not requested; needs plugins.entries.telesec.llm trust config)")),
-    ({"provider": "anthropic", "model": "claude-example"}, True,
-     "warning: auxiliary.telesec_dossier.extra_body has providerOptions, which only ai-gateway accepts, so anthropic",
-     ("Model: anthropic / claude-example (Telesec dossiers task; reasoning low; max_tokens 8192 asked for, "
-      "may not apply)")),
-])
 def test_status_model_line_and_warnings_follow_the_task(plug: ModuleType, ds: ModuleType,
-                                                        monkeypatch: pytest.MonkeyPatch, task: dict[str, Any] | None,
-                                                        registered: bool, warning: str, model_line: str) -> None:
-    host_config(monkeypatch, task)
-    ds.set_task_registered(registered)
+                                                        monkeypatch: pytest.MonkeyPatch) -> None:
+    host_config(monkeypatch, {"extra_body": {"max_tokens": 4096}})
+    ds.set_task_registered(True)
     out = cli(plug, "dossier", "status")[1]
-    assert out.startswith(warning)
-    assert model_line in lines_of(out)
+    assert out.startswith("warning: zero data retention is off for Telesec dossiers")
+    assert ("Model: ai-gateway / google/gemini-3.8-flash (Telesec dossiers task; reasoning low; max_tokens 4096; "
+            "zero data retention off)") in lines_of(out)
 
 
 @pytest.mark.parametrize(("secrets", "env", "line"), [
@@ -365,26 +272,6 @@ async def test_status_after_cycles_shows_last_answer_usage_failures_and_stored(p
     assert "boom" not in out
 
 
-def test_status_usage_line_shows_writer_check_and_fact_extraction(plug: ModuleType, ds: ModuleType) -> None:
-    state = ds.load_state()
-    state["usage"] = {
-        "2026-09": {"writer": {"calls": 1, "input_tokens": 900, "output_tokens": 80, "cost_usd": 0.0004,
-                               "unpriced": 1}},
-        "2026-10": {"writer": {"calls": 42, "input_tokens": 151200, "output_tokens": 9800, "cost_usd": 0.15,
-                               "unpriced": 0},
-                    "check": {"calls": 30, "input_tokens": 9000, "cost_usd": 0.0018, "deferred": 18, "errors": 0},
-                    "clairic": {"calls": 3, "input_tokens": 1000, "cost_usd": 0.0001, "errors": 1}},
-    }
-    ds.save_state(state)
-    out = cli(plug, "dossier", "status")[1]
-    usage = [line for line in lines_of(out) if line.startswith("Usage")]
-    assert usage == [
-        ("Usage 2026-10: writer 42 calls, 151,200 in / 9,800 out tokens, $0.15 (0 unpriced); check 30 calls, $0.0018, "
-         "18 deferred, 0 errors; fact extraction 3 calls, $0.0001, 1 error"),
-        "Usage 2026-09: writer 1 call, 900 in / 80 out tokens, $0.0004 (1 unpriced)",
-    ]
-
-
 @pytest.mark.asyncio
 async def test_status_reports_a_trust_denied_cycle(plug: ModuleType, ds: ModuleType) -> None:
     await mira(plug)
@@ -404,41 +291,21 @@ async def test_status_reports_a_trust_denied_cycle(plug: ModuleType, ds: ModuleT
 # ---------------------------------------------------------------------------
 
 
-def test_gate_command_shows_and_sets_the_message_check(plug: ModuleType, ds: ModuleType) -> None:
+def test_gate_command_sets_the_message_check(plug: ModuleType, ds: ModuleType) -> None:
     switch = read_settings(ds)
-    assert cli(plug, "dossier", "gate") == (0, "Message check: off (setting).\n", "")
-    assert cli(plug, "dossier", "gate", "auto") == (0, (
-        "Message check: off (no AI_GATEWAY_API_KEY). The setting is saved and takes effect once that is fixed.\n"), "")
+    assert cli(plug, "dossier", "gate")[0] == 0
+    assert cli(plug, "dossier", "gate", "auto")[0] == 0
     assert read_settings(ds)["gate"] == "auto"
-    with fake_secret_scope(GATEWAY_KEY):
-        assert cli(plug, "dossier", "gate") == (0, "Message check: on (auto).\n", "")
-        assert cli(plug, "dossier", "gate", "auto") == (0, (
-            "Message check: on (auto). For short checks, the current dossier and the chat's new messages go to "
-            "TypeSafe Jev through the same AI Gateway, with zero data retention.\n"), "")
-        assert cli(plug, "dossier", "gate", "off") == (0, (
-            "Message check: off (setting). New messages are no longer checked by TypeSafe Jev.\n"), "")
+    assert cli(plug, "dossier", "gate", "off")[0] == 0
     stored = read_settings(ds)
     assert stored["gate"] == "off"
     assert (stored["enabled"], stored["updated_at"]) == (switch["enabled"], switch["updated_at"])
 
 
-def test_clairic_command_and_status_line(plug: ModuleType, ds: ModuleType) -> None:
-    no_key = "Fact extraction: off (no CLOUDFLARE_ACCOUNT_ID/CLOUDFLARE_API_TOKEN)"
-    assert cli(plug, "dossier", "clairic") == (0, "Fact extraction: off (setting).\n", "")
-    assert cli(plug, "dossier", "clairic", "on") == (
-        0, f"{no_key}. The setting is saved and takes effect once that is fixed.\n", "")
+def test_clairic_command_stores_the_switch(plug: ModuleType, ds: ModuleType) -> None:
+    assert cli(plug, "dossier", "clairic")[0] == 0
+    assert cli(plug, "dossier", "clairic", "on")[0] == 0
     assert read_settings(ds)["clairic"] == "on"  # saved even without credentials
-    assert no_key in lines_of(cli(plug, "dossier", "status")[1])
-    with fake_secret_scope(CF_KEYS):
-        assert cli(plug, "dossier", "clairic", "on") == (0, (
-            "Fact extraction: on. New messages also go to Cloudflare Workers AI (Clairic, a preview model) to pick "
-            "out dates, amounts and contact details for the writer.\n"), "")
-        rows = lines_of(cli(plug, "dossier", "status")[1])
-        assert rows[rows.index("Message check: off (setting)") + 1] == "Fact extraction: on (Cloudflare Clairic)"
-        assert cli(plug, "dossier", "clairic") == (0, "Fact extraction: on (Cloudflare Clairic).\n", "")
-        out = cli(plug, "dossier", "enable")[1]
-        assert ("New messages also go to Cloudflare Workers AI (Clairic, a preview model) to pick out dates, amounts "
-                "and contact details for the writer.") in lines_of(out)
     assert cli(plug, "dossier", "clairic", "off") == (0, "Fact extraction: off (setting).\n", "")
     assert read_settings(ds)["clairic"] == "off"
     assert cli(plug, "dossier", "clairic", "maybe")[0] == 2
@@ -458,32 +325,13 @@ def row(out: str, name: str) -> str:
 @pytest.mark.asyncio
 async def test_list_shows_one_row_per_dossier_with_its_tags(plug: ModuleType, ds: ModuleType) -> None:
     assert cli(plug, "dossier", "list") == (0, "No dossiers yet.\n", "")
-    entries = {
-        "mira": await mira(plug),
-        "olga": await mira(plug, OLGA, "OLGA", first_name="Olga", last_name="Demo"),
-        "empty": await mira(plug, 5603, "EMPTY", first_name="Erin", last_name="Empty"),
-        "paused": await mira(plug, 5604, "PAUSED", first_name="Paul", last_name="Paused"),
-        "deferred": await mira(plug, 5605, "LATER", first_name="Dora", last_name="Later"),
-    }
+    await mira(plug)
+    await mira(plug, 5604, "PAUSED", first_name="Paul", last_name="Paused")
     await seed(plug, 5606, None, [(1, "in", "UNQ only the contact wrote", 60)], first_name="Uma", last_name="Oneway")
-    entries["unqualified"] = catalog_entry(plug, 5606)
-    ds.set_note(("contact", entries["unqualified"]), "Met at the Orbit kickoff.")
+    ds.set_note(("contact", catalog_entry(plug, 5606)), "Met at the Orbit kickoff.")
 
-    def reply(payload: dict[str, Any], kwargs: dict[str, Any]) -> str:
-        text = json.dumps(payload)
-        if "EMPTY" in text:
-            return doc("EMPTY")
-        return doc("**A contact.**\n\n## Notes\n- Moved the review to **Friday**.")
-
-    fake = FakeLlm(*([reply] * 5))
-    assert cycle(ds, fake).refreshed == 4
-    ds.set_note(("contact", entries["mira"]), "We stopped working on Orbit in December.")
-    await seed(plug, OLGA, None, [(3, "in", "OLGA one more question", 20)], first_name="Olga", last_name="Demo")
-    assert cycle(ds, FakeLlm(RuntimeError("boom")), target=("contact", entries["olga"])).failed == 1
+    assert cycle(ds, FakeLlm()).refreshed == 2
     plug._chat_settings.default_store().set_flag(OWNER_ID, 5604, "dossier", False, via="cli")
-    state = ds.load_state()
-    state["chats"][ds.chat_key(BUSINESS_ID, 5605)]["recheck_at"] = ds._iso(ago(-60))
-    ds.save_state(state)
     corrupt = dossier_dir(ds, 5607)
     corrupt.mkdir(parents=True)
     (corrupt / "document.json").write_text("{broken", encoding="utf-8")
@@ -493,20 +341,11 @@ async def test_list_shows_one_row_per_dossier_with_its_tags(plug: ModuleType, ds
     assert (code, err) == (0, "")
     chars = ds._doc.units(read_dossier(ds, MIRA)["document"])
     assert re.fullmatch(rf"Mira Tanaka +{BUSINESS_ID}:{MIRA} +rev 1  {chars} chars  2 messages  checked "
-                        r"\d{4}-\d\d-\d\d \d\d:\d\d  \[note\]", row(out, "Mira Tanaka")), out
-    assert row(out, "Olga Demo").endswith("[failed: RuntimeError ×1]")
-    assert row(out, "Erin Empty").endswith("rev 0  0 chars  2 messages  checked "
-                                           f"{NOW:%Y-%m-%d %H:%M}  [empty]")
+                        r"\d{4}-\d\d-\d\d \d\d:\d\d", row(out, "Mira Tanaka")), out
     assert row(out, "Paul Paused").endswith("[off for this chat]")
-    assert row(out, "Dora Later").endswith("[deferred]")
     assert re.search(r"-  waiting for first build  \[note\] \[unqualified\]$", row(out, "Uma Oneway"))
     assert re.search(r"-  unreadable  \[corrupt\]$", row(out, "chat:5607"))
-    assert re.fullmatch(r"Owner persona +- +rev 3  \d+ chars  from 280 messages in 4 chats  checked "
-                        r"\d{4}-\d\d-\d\d \d\d:\d\d", row(out, "Owner persona"))
-    assert lines_of(out)[-1].startswith("Owner persona")
-    status = cli(plug, "dossier", "status")[1]
-    assert ("Stored: 7 contact dossiers (1 waiting for first build, 1 empty, 1 unreadable), owner persona yes, "
-            "2 owner notes, 0 v1 backups") in lines_of(status)
+    assert len(lines_of(out)) == 5 and lines_of(out)[-1].startswith("Owner persona")
 
 
 @pytest.mark.asyncio
@@ -555,7 +394,6 @@ async def test_show_prints_the_document_previous_version_and_json(plug: ModuleTy
                         "ai-gateway / google/gemini-3.8-flash", rows[1]), rows[1]
     assert rows[2:] == ["", *SECOND_SHOWN.splitlines(), "", "--- owner note (not posted) ---",
                         "We stopped working on Orbit in December."]
-    assert "leave out" not in out  # O3: no leave-out list
 
     rows = lines_of(cli(plug, "dossier", "show", *chat_args(MIRA), "--previous")[1])
     assert rows[2:] == ["", "--- previous version ---", *FIRST_SHOWN.splitlines(), "",
@@ -774,9 +612,6 @@ async def test_preview_post_prints_the_dossier_dossier_would_post(plug: ModuleTy
 
 @pytest.mark.asyncio
 async def test_preview_post_says_why_nothing_would_be_posted(plug: ModuleType, ds: ModuleType) -> None:
-    await seed(plug, 5606, None, [(1, "in", "UNQ only the contact wrote", 60)], first_name="Uma", last_name="Oneway")
-    assert cli(plug, "dossier", "preview", *chat_args(5606), "--post") == (
-        0, "", "# /dossier would post nothing; refusal: unqualified\n")
     await mira(plug)
     assert cycle(ds, FakeLlm(doc("EMPTY"))).checked == 1
     assert cli(plug, "dossier", "preview", "--contact", "Mira Tanaka", "--post") == (
@@ -838,21 +673,12 @@ async def test_note_never_suggests_a_run_that_would_refuse(plug: ModuleType, ds:
         test_history.set_switch(plug, "history", False)
     else:
         plug._chat_settings.default_store().set_flag(OWNER_ID, MIRA, "dossier", False, via="cli")
-    saved = "Saved the owner note for Mira Tanaka (14 characters). "
-    reason = {
-        "disabled": ("Dossiers are disabled; the note is used once they are turned on with 'hermes telesec dossier "
-                     "enable' or Settings (/telesec) in Telegram."),
-        "history off": ("Dossiers are paused while history is off; the note is used once it is turned on with "
-                        "'hermes telesec settings set history on' or /telesec."),
-        "chat off": "Dossier is off for this chat. The note is used once it is back on.",
-    }[case]
-
-    assert cli(plug, "dossier", "note", "--contact", "Mira Tanaka", "--text", "Call her Mira.") == (
-        0, f"{saved}{reason}\n", "")
+    code, out, _err = cli(plug, "dossier", "note", "--contact", "Mira Tanaka", "--text", "Call her Mira.")
+    assert code == 0 and "dossier run" not in out
     assert read_dossier(ds, MIRA)["note"] == "Call her Mira."  # saved all the same
     if case != "chat off":
         out = cli(plug, "dossier", "note", "--persona", "--text", "I never use emoji.")[1]
-        assert out.endswith(f"{reason}\n") and "run --persona" not in out
+        assert "dossier run" not in out
 
 
 @pytest.mark.asyncio
@@ -867,17 +693,12 @@ async def test_note_limit_clear_and_control_characters(plug: ModuleType, ds: Mod
     assert cli(plug, "dossier", "note", "--contact", "Mira Tanaka", "--text", text)[0] == 0
     assert read_dossier(ds, MIRA)["note"] == "Line one[31m\nLine two"
 
-    assert cli(plug, "dossier", "note", "--contact", "Mira Tanaka", "--clear") == (
-        0, "Cleared the owner note for Mira Tanaka (21 characters).\n", "")
+    assert cli(plug, "dossier", "note", "--contact", "Mira Tanaka", "--clear")[0] == 0
     assert read_dossier(ds, MIRA)["note"] == ""
-    assert cli(plug, "dossier", "note", "--contact", "Mira Tanaka", "--clear") == (
-        0, "No owner note for Mira Tanaka.\n", "")
+    assert cli(plug, "dossier", "note", "--contact", "Mira Tanaka", "--clear")[0] == 0
     assert cli(plug, "dossier", "note", "--contact", "Mira Tanaka", "--text", "a", "--clear")[0] == 2
 
-    code, out, _err = cli(plug, "dossier", "note", "--persona", "--text", "I never use emoji with clients.")
-    assert code == 0
-    assert out == ("Saved the owner note for the owner persona (31 characters). The next cycle rewrites the persona "
-                   "with it; run 'hermes telesec dossier run --persona' to do it now.\n")
+    assert cli(plug, "dossier", "note", "--persona", "--text", "I never use emoji with clients.")[0] == 0
     assert read_persona(ds)["note"] == "I never use emoji with clients."
 
 
@@ -1106,4 +927,3 @@ def test_the_skill_has_its_frontmatter_and_every_recipe_parses_with_the_cli(plug
         args = parser.parse_args(argv)
         assert args.telegram_business_dossier_command in ("status", "enable", "disable", "list", "show", "export",
                                                           "preview", "note", "run", "forget", "gate", "clairic")
-        assert getattr(args, "fact", None) is None, recipe

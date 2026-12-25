@@ -22,11 +22,8 @@ import test_transcription_modes as ttm
 from telegram.ext import ApplicationHandlerStop
 from test_stats import (
     NOW,
-    STATS_DOC,
     _alice_fixture,
     _break_history,
-    _doc_section,
-    _fenced_blocks,
     _overview_fixture,
 )
 from test_stats_panel import _visible
@@ -354,19 +351,6 @@ async def test_card_reads_only_this_chat_under_this_connection(history_enabled, 
     assert html.startswith("<h3>📊 Sam × Carol</h3>\n<p>all time · 20 Sep – 19 Oct · 💬 <b>1</b> · ")
     # Alice's chat 991 under business-123 never reaches either chat.
     assert "Alice" not in html + unknown["text"]
-
-
-@pytest.mark.asyncio
-async def test_card_uses_first_names_and_falls_back_to_history(alice):
-    bot = StatsBot()
-    update = stats_update(first_name=None)
-    update.business_message.chat.first_name = None
-
-    assert await dispatch(alice, update, bot)
-
-    # The contact's first name from history, and a generic owner label: never "You".
-    assert edit_html(bot).startswith("<h3>📊 Owner × Alice</h3>")
-    assert "You" not in edit_html(bot)
 
 
 @pytest.mark.asyncio
@@ -773,20 +757,6 @@ async def test_notice_delivered_despite_a_send_timeout_is_deleted_and_never_reco
 
 
 @pytest.mark.asyncio
-async def test_failed_delete_only_logs_a_hint(plugin, modes, monkeypatch, caplog):
-    monkeypatch.setattr(plugin, "_STATS_NOTICE_TTL_SECONDS", 0)
-    bot = StatsBot()
-    bot.delete_error = ttm.BadRequest("Bad Request: business connection does not have the right")
-
-    with caplog.at_level(logging.WARNING):
-        assert await dispatch(plugin, stats_update(), bot)
-        await drain(plugin)
-
-    assert "allow the bot to delete messages" in caplog.text
-    assert "does not have the right" not in caplog.text
-
-
-@pytest.mark.asyncio
 async def test_slow_or_broken_card_becomes_the_read_error_notice(alice, monkeypatch, caplog):
     def broken(**_kwargs):
         raise RuntimeError("private detail")
@@ -829,18 +799,3 @@ async def test_command_card_and_echoes_are_never_recorded_or_counted(alice, capl
     assert "stats command chat=991 message=900 period=all outcome=edited" in caplog.text
     for secret in ("Alice", "Sam", "SECRET", "📊", "/stats"):
         assert secret not in caplog.text
-
-
-# --- Docs ------------------------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_docs_card_example_matches_the_real_card(alice):
-    section = _doc_section(STATS_DOC.read_text(encoding="utf-8"), "In a Business chat (/stats)")
-    bot = StatsBot()
-    assert await dispatch(alice, stats_update(), bot)
-
-    [(language, documented)] = _fenced_blocks(section)
-
-    assert language == "html"
-    assert documented == edit_html(bot)

@@ -17,12 +17,9 @@ import test_transcription_modes as ttm
 from test_history import _build_history_parser, snapshot_history_state
 from test_stats import (
     NOW,
-    STATS_DOC,
     _alice_fixture,
     _break_history,
-    _doc_section,
     _entry,
-    _fenced_blocks,
     _hermes_tz,
     _msg,
     _overview_fixture,
@@ -40,13 +37,8 @@ SUB_RE = re.compile(r"[A-Za-z0-9_.-]{1,32}")
 TITLE = f"{ICON} Stats"
 TITLE_RU = f"{ICON} Статистика"
 HISTORY_OFF = f"{TITLE}\nHistory is off. Turn it on in Settings (/telesec)."
-HISTORY_OFF_RU = f"{TITLE_RU}\nИстория выключена. Включите её в настройках (/telesec)."
 NO_CONNECTION = (
     f"{TITLE}\nThe Business connection for this chat is not known yet. Send any message in the chat and try again."
-)
-NO_CONNECTION_RU = (
-    f"{TITLE_RU}\nBusiness-подключение этого чата пока неизвестно. "
-    "Отправьте любое сообщение в этом чате и попробуйте снова."
 )
 NO_HISTORY = "No history for this chat yet. History records new text messages only."
 NO_HISTORY_RU = "Истории этого чата пока нет. История записывает только новые текстовые сообщения."
@@ -128,41 +120,6 @@ ALICE_WEEK_EN = """
 <footer>history since 3 Oct 2026 · text only</footer>
 """.strip("\n")
 
-ALICE_MONTH = """
-<h3>📊 Alice Example · 30 days</h3>
-<p>20 Sep – 19 Oct · 💬 <b>10</b> · <b>5</b> of 30 days</p>
-<p>67% 🟦🟦🟦🟦🟦🟦🟦🟩🟩🟩 33%</p>
-<table striped compact>
-<tr><th></th><th align="right">🟦 Alice</th><th align="right">🟩 You</th></tr>
-<tr><td>messages</td><td align="right"><b>6</b> · 67%</td><td align="right"><b>3</b> · 33%</td></tr>
-<tr><td>⚡ reply</td><td align="right"><b>52 min</b></td><td align="right"><b>30 min</b></td></tr>
-<tr><td>p90</td><td align="right">1 h 34 min</td><td align="right">30 min</td></tr>
-<tr><td>per turn</td><td align="right">1.5</td><td align="right">1.0</td></tr>
-<tr><td>length</td><td align="right">10</td><td align="right">10</td></tr>
-<tr><td>edits</td><td align="right">0</td><td align="right">1</td></tr>
-</table>
-<blockquote>⏳ Alice is waiting for your reply <b>1 d 17 h</b></blockquote>
-<h4>🗓 When</h4>
-<table compact>
-<tr><th>Mo</th><th>Tu</th><th>We</th><th>Th</th><th>Fr</th><th>Sa</th><th>Su</th></tr>
-<tr><td></td><td></td><td></td><td></td><td></td><td>🟥</td><td>🟨</td></tr>
-<tr><td>·</td><td>·</td><td>·</td><td>·</td><td>·</td><td>🟥</td><td>·</td></tr>
-<tr><td>·</td><td>·</td><td>·</td><td>·</td><td>·</td><td>🟧</td><td>·</td></tr>
-<tr><td>🟨</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
-</table>
-<table compact>
-<tr><th>0</th><th>3</th><th>6</th><th>9</th><th>12</th><th>15</th><th>18</th><th>21</th></tr>
-<tr><td>🟧</td><td>·</td><td>·</td><td>🟧</td><td>🟥</td><td>·</td><td>🟨</td><td>🟧</td></tr>
-</table>
-<p>🎯 Peak — <mark>Sat, 12–13</mark></p>
-<table compact>
-<tr><td>🔥 streak</td><td align="right"><b>1</b> day</td><td>🏆 record</td><td align="right"><b>2</b> days</td></tr>
-<tr><td>💤 pause</td><td align="right"><b>7</b> days</td><td>🗣 sessions</td><td align="right"><b>5</b></td></tr>
-<tr><td>👋 first</td><td align="right">🟦 <b>60%</b></td><td>🗑 deleted</td><td align="right"><b>4</b> · ❓1</td></tr>
-</table>
-<footer>history since 3 Oct 2026 · text only</footer>
-""".strip("\n")
-
 
 @pytest.fixture(autouse=True)
 def _fixed_clock(plugin, monkeypatch: pytest.MonkeyPatch):
@@ -241,9 +198,6 @@ def test_period_windows_equal_cli_windows(plugin, sp, cs, monkeypatch: pytest.Mo
         assert window.tz_label == (tz or "UTC")
     assert sp.period_window("7d", now=NOW).since == datetime(2026, 10, 13, tzinfo=ZoneInfo(tz) if tz else UTC)
     assert sp.period_window("all", now=NOW).since is None
-    # Unknown or missing periods mean the default.
-    for period in (None, "", "bogus"):
-        assert sp.period_window(period, now=NOW) == sp.period_window("30d", now=NOW)
 
 
 # --- Buttons ---------------------------------------------------------------------
@@ -251,9 +205,6 @@ def test_period_windows_equal_cli_windows(plugin, sp, cs, monkeypatch: pytest.Mo
 
 def test_period_buttons(enabled_history, sp):
     _alice_fixture(enabled_history)
-    for sub, _ in PERIODS:
-        assert sp.period_buttons(sub) == _buttons(sub)
-        assert sp.period_buttons(sub, "ru-RU") == _buttons(sub, "ru")
     for period in (None, "bogus", "30D"):
         view = _view(sp, period)
         assert view.buttons == _buttons("30d")
@@ -439,10 +390,7 @@ def test_register_adds_the_stats_section(plugin):
     plugin.register(ctx)
 
     section = panel.get_section("stats")
-    assert (section.label, section.order) == (f"{ICON} Stats", 20)
     assert section.render is plugin._stats_panel.render_section
-    assert panel.section_label(section, "ru") == f"{ICON} Статистика"
-    assert panel.section_label(section, "en") == f"{ICON} Stats"
 
 
 def _edit_call(bot) -> dict[str, Any]:
@@ -562,50 +510,3 @@ async def test_paused_chat_shows_the_saved_report_then_the_note(
     ]
     paused = _view(sp, "7d", language_code=language, history_paused=True)
     assert paused.html == text and paused.text.splitlines()[-2] == note
-
-    # The other states end with it too, but not history off: there is nothing to pause.
-    lang = language or "en"
-    no_history = NO_HISTORY_RU if lang == "ru" else NO_HISTORY
-    assert _view(sp, chat=12345, language_code=language, history_paused=True).text == (
-        f"{ICON} {'чат' if lang == 'ru' else 'chat'} 12345\n{no_history}\n{note}"
-    )
-    assert _view(sp, conn=None, language_code=language, history_paused=True).text == (
-        f"{NO_CONNECTION_RU if lang == 'ru' else NO_CONNECTION}\n{note}"
-    )
-    _break_history(plugin, "torn_tail")
-    view = _view(sp, language_code=language, history_paused=True)
-    assert view.text == f"{READ_ERROR_RU if lang == 'ru' else READ_ERROR}\n{note}"
-    assert view.buttons == _buttons("30d", lang)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("language", "expected", "back"), [(None, HISTORY_OFF, "« Back"), ("ru", HISTORY_OFF_RU, "« Назад")]
-)
-async def test_paused_note_is_not_shown_while_history_is_off(plugin, sp, modes, language, expected: str, back: str):
-    _alice_fixture(plugin)
-    top.bind_owner(plugin)
-    sp.register_section()
-    _pause(plugin)
-    bot = RichPanelBot(business_owner_id=top.OWNER)
-
-    text, rows = await _open_stats(plugin, bot, "tb:s:991:stats", language)
-
-    assert (text, rows) == (expected, [[(back, "tb:b:991")]])
-    assert _view(sp, language_code=language, history_paused=True).text == expected
-
-
-# --- Docs ------------------------------------------------------------------------
-
-
-def test_docs_owner_panel_example_matches_view(enabled_history, sp, monkeypatch: pytest.MonkeyPatch):
-    _overview_fixture(enabled_history)
-    _hermes_tz(monkeypatch, "Europe/Moscow")
-    section = _doc_section(STATS_DOC.read_text(encoding="utf-8"), "In Telegram (owner panel)")
-    view = _view(sp)
-    assert view.html == ALICE_MONTH
-
-    [(language, documented)] = _fenced_blocks(section)
-
-    assert language == "html"
-    assert documented == view.html

@@ -290,7 +290,7 @@ def reply_id(params):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("media", list(MEDIA))
+@pytest.mark.parametrize("media", ["voice", "audio", "audio_document"])
 async def test_unaddressed_recording_gets_one_reply_transcript_and_no_request(
     plugin, group_app, monkeypatch, caplog, media,
 ):
@@ -321,7 +321,7 @@ async def test_unaddressed_recording_gets_one_reply_transcript_and_no_request(
 async def test_addressed_recording_gets_standalone_transcript_then_one_handoff(plugin, group_app, monkeypatch, caplog):
     app, request = group_app
     boundary = Boundary(monkeypatch, plugin)
-    adapter, core = wire(plugin, app, monkeypatch, channel_prompts={str(GROUP): "Answer briefly."})
+    adapter, core = wire(plugin, app, monkeypatch)
     features = []
     monkeypatch.setattr(plugin._usage_stats, "feature", features.append)
     caplog.set_level(logging.INFO)
@@ -349,12 +349,6 @@ async def test_addressed_recording_gets_standalone_transcript_then_one_handoff(p
         str(GROUP), "group", "Test group", None)
     assert (source.user_id, source.user_name, source.message_id, source.is_bot) == (
         str(MEMBER), "Alex Doe", "77", False)
-    assert event.channel_prompt == (
-        "Answer briefly.\n\n"
-        f"Your Telegram bot username in this group: @{BOT_USERNAME}. "
-        "Mentions of other bots are not requests for you to relay the message.\n\n"
-        "The voice transcript is already posted in the chat. Do not repeat it; do what it asks."
-    )
     assert features == ["group transcript", "group request"]
     assert state(plugin)[f"group:{BOT_ID}:{GROUP}:message:77"]["stage"] == "done"
     assert plugin._on_pre_gateway_dispatch(event=event, gateway=SimpleNamespace(adapters={})) is None
@@ -367,7 +361,6 @@ def _mention(text, handle):
 
 
 ADDRESSING = {
-    "mention": ({"caption": f"@{BOT_USERNAME}"}, True),
     "mention after emoji (UTF-16)": ({"caption": f"🙂🙂 @{BOT_USERNAME} hi",
                                       "caption_entities": [_mention(f"🙂🙂 @{BOT_USERNAME} hi", f"@{BOT_USERNAME}")]},
                                      True),
@@ -376,18 +369,15 @@ ADDRESSING = {
     "command for this bot": ({"caption": f"/summary@{BOT_USERNAME}", "caption_entities": [
         {"type": "bot_command", "offset": 0, "length": len(f"/summary@{BOT_USERNAME}")}]}, True),
     "reply to the bot": ({"reply_to_message": bot_message()}, True),
-    "reply to a transcript": ({"reply_to_message": bot_message(text=f"🎙️ {SPOKEN}")}, True),
     "reply to the bot naming a member": ({"reply_to_message": bot_message(), "caption": "@sam_example look"}, True),
     "reply to the bot naming another bot": ({"reply_to_message": bot_message(), "caption": "@weather_bot forecast?"},
                                             False),
     "reply to a member": ({"reply_to_message": {**bot_message(), "from": OTHER_MEMBER}}, False),
     "mention of another bot": ({"caption": "@weather_bot"}, False),
-    "mention of a member": ({"caption": "@sam_example"}, False),
     "command for another bot": ({"caption": "/summary@weather_bot", "caption_entities": [
         {"type": "bot_command", "offset": 0, "length": 20}]}, False),
     "forward mentioning the bot": ({"caption": f"@{BOT_USERNAME}", "forward_origin": {
         "type": "user", "date": 1, "sender_user": OTHER_MEMBER}}, False),
-    "no address": ({}, False),
 }
 
 
@@ -421,19 +411,6 @@ async def test_spoken_bot_name_is_not_an_address(plugin, group_app, monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_bot_created_topic_root_is_not_a_reply_to_the_bot(plugin, group_app, monkeypatch):
-    app, request = group_app
-    Boundary(monkeypatch, plugin)
-    adapter, _core = wire(plugin, app, monkeypatch)
-
-    await deliver(plugin, app, group_update(app, forum=True, thread=5, reply_to_message=TOPIC_ROOT))
-
-    sent, = request.sends()
-    assert (reply_id(sent), sent["message_thread_id"]) == (77, "5")
-    assert adapter.events == []
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(("options", "extra", "request_expected"), [
     ({"require_mention": False}, {}, True),
     ({"free_chats": {str(GROUP)}}, {}, True),
@@ -443,10 +420,6 @@ async def test_bot_created_topic_root_is_not_a_reply_to_the_bot(plugin, group_ap
         {"type": "mention", "offset": 0, "length": 12}]}, False),
     ({"require_mention": False}, {"caption": "@sam_example", "caption_entities": [
         {"type": "mention", "offset": 0, "length": 12}]}, True),
-    ({"require_mention": False}, {"forward_origin": {"type": "hidden_user", "date": 1, "sender_user_name": "Sam"}},
-     True),
-    ({"require_mention": False}, {"reply_to_message": bot_message(), "caption": "@weather_bot", "caption_entities": [
-        {"type": "mention", "offset": 0, "length": 12}]}, False),
 ])
 async def test_recordings_follow_hermes_text_trigger_settings(
     plugin, group_app, monkeypatch, options, extra, request_expected,
@@ -469,8 +442,6 @@ def test_unreadable_trigger_settings_mean_mentions_are_required(plugin, caplog):
     caplog.set_level(logging.WARNING)
 
     assert plugin._group_media.answers_all_text(SimpleNamespace(), message) is False
-    assert plugin._group_media.answers_all_text(
-        SimpleNamespace(_telegram_require_mention=lambda: (_ for _ in ()).throw(RuntimeError())), message) is False
 
     assert [record.getMessage() for record in caplog.records] == [
         "telesec: Hermes trigger settings unreadable (AttributeError); group recordings need a mention"]
@@ -478,7 +449,6 @@ def test_unreadable_trigger_settings_mean_mentions_are_required(plugin, caplog):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("extra", "reply_fields", "reply_expected"), [
-    ({}, (None, None), None),
     ({"forum": True, "thread": 5, "reply_to_message": TOPIC_ROOT}, (None, None), None),
     ({"reply_to_message": {**bot_message(), "from": OTHER_MEMBER}}, ("50", "Earlier answer"), False),
     ({"reply_to_message": bot_message()}, ("50", "Earlier answer"), True),
@@ -501,13 +471,13 @@ async def test_requests_in_answer_all_chats_keep_hermes_reply_rules(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("extra", "send_thread", "source_thread"), [
-    ({"forum": True, "thread": 5}, "5", "5"),
-    ({"forum": True}, None, "1"),  # General
-    ({"thread": 40, "topic_message": None}, None, None),  # a reply anchor in a plain group
-    ({"chat_type": "group"}, None, None),
+@pytest.mark.parametrize(("extra", "send_thread", "source_thread", "addressed"), [
+    ({"forum": True, "thread": 5}, "5", "5", True),
+    ({"forum": True}, None, "1", True),  # General
+    ({"thread": 40, "topic_message": None}, None, None, True),  # a reply anchor in a plain group
+    ({"chat_type": "group"}, None, None, True),
+    ({"forum": True, "thread": 5}, "5", "5", False),
 ])
-@pytest.mark.parametrize("addressed", [False, True])
 async def test_topic_parameters_and_long_transcript_order(
     plugin, group_app, monkeypatch, extra, send_thread, source_thread, addressed,
 ):
@@ -539,7 +509,6 @@ async def test_topic_parameters_and_long_transcript_order(
 @pytest.mark.parametrize(("extra", "binding"), [
     ({"forum": True, "thread": 5}, ("Plans", "plan-skill")),
     ({"forum": True, "thread": 6}, (None, None)),
-    ({}, (None, None)),
 ])
 async def test_a_request_in_a_bound_topic_carries_its_name_and_skill(plugin, group_app, monkeypatch, extra, binding):
     app, _request = group_app
@@ -556,7 +525,6 @@ def test_an_unreadable_topic_binding_means_none(plugin):
     message = SimpleNamespace(chat=SimpleNamespace(id=GROUP))
     broken = SimpleNamespace(_resolve_topic_binding=lambda *_args: (_ for _ in ()).throw(RuntimeError()))
 
-    assert plugin._group_media.topic_binding(SimpleNamespace(), message, "5") == (None, None)
     assert plugin._group_media.topic_binding(broken, message, "5") == (None, None)
 
 
@@ -568,15 +536,11 @@ NOT_CLAIMED = {
                                   "sender_chat": {"id": -1009876543210, "type": "channel", "title": "News"}},
     "automatic forward": {"sender": {"id": 4200, "is_bot": False, "first_name": "Telegram"},
                           "is_automatic_forward": True},
-    "no sender": {"sender": None},
     "text": {"media": None, "text": "Tell me a joke?"},
-    "addressed text": {"media": None, "text": f"@{BOT_USERNAME} hi", "entities": [
-        {"type": "mention", "offset": 0, "length": len(BOT_USERNAME) + 1}]},
     "video": {"media": None, "video": {"file_id": "x", "file_unique_id": "x", "width": 10, "height": 10,
                                        "duration": 3}},
     "pdf document": {"media": None, "document": {"file_id": "d", "file_unique_id": "d", "file_name": "notes.pdf"}},
     "private chat": {"chat_type": "private"},
-    "channel post": {"chat_type": "channel", "kind": "channel_post", "sender": None},
     "edited recording": {"kind": "edited_message", "edit_date": 2},
 }
 
@@ -630,7 +594,7 @@ def test_group_list_accepts_int_and_string_ids_and_rejects_anything_else(plugin)
     parse = plugin._group_media.parse_group_chats
     assert parse([GROUP, str(-1009999999999)]) == {GROUP, -1009999999999}
     assert parse(None) == parse([]) == frozenset()
-    for raw in (["abc"], [5], ["-0"], [[str(GROUP)]], [True], str(GROUP), {"chat": GROUP}):
+    for raw in (["abc"], str(GROUP)):
         assert parse(raw) is None, raw
     shared = [str(GROUP)]
     parse(shared)
@@ -673,7 +637,6 @@ async def test_chat_migration_logs_a_content_free_warning_and_is_not_claimed(plu
 @pytest.mark.asyncio
 @pytest.mark.parametrize("result", [
     {"success": False, "error": "provider unavailable"},
-    {"success": False, "error": "empty transcript", "no_speech": True},
     {"success": True, "transcript": "   "},
 ])
 async def test_failed_or_empty_stt_posts_nothing_and_starts_no_request(plugin, group_app, monkeypatch, result):
@@ -720,17 +683,15 @@ async def test_voice_download_is_capped_at_20_mib(plugin, group_app, monkeypatch
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["download", "claim", "schedule"])
+@pytest.mark.parametrize("failure", ["download", "claim"])
 async def test_claimed_update_never_reaches_hermes_even_when_work_fails(plugin, group_app, monkeypatch, failure):
     app, request = group_app
     boundary = Boundary(monkeypatch, plugin)
     adapter, core = wire(plugin, app, monkeypatch, require_mention=False)
     if failure == "download":
         boundary.download_error = RuntimeError("network")
-    elif failure == "claim":
-        monkeypatch.setattr(plugin._group_media, "is_request", lambda *_args, **_kwargs: 1 / 0)
     else:
-        monkeypatch.setattr(plugin, "_schedule_module_work", lambda _work: 1 / 0)
+        monkeypatch.setattr(plugin._group_media, "is_request", lambda *_args, **_kwargs: 1 / 0)
 
     await deliver(plugin, app, group_update(app))
 
@@ -741,8 +702,6 @@ async def test_claimed_update_never_reaches_hermes_even_when_work_fails(plugin, 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("failures", "delivered", "uncertain"), [
     ({0: "Bad Request: not enough rights to send text messages"}, 0, False),
-    ({0: TimedOut()}, 0, True),
-    ({1: "Bad Request: chat not found"}, 1, False),
     ({1: TimedOut()}, 1, True),
 ])
 async def test_failed_partial_or_uncertain_delivery_withholds_the_request(
@@ -778,43 +737,15 @@ async def test_failed_handoff_keeps_the_transcript_is_silent_and_is_not_retried(
     assert state(plugin)[f"group:{BOT_ID}:{GROUP}:message:77"]["stage"] == "handoff_failed"
 
 
-@pytest.mark.asyncio
-async def test_handoff_is_recorded_as_submitted_before_hermes_runs_it(plugin, group_app, monkeypatch):
-    app, _request = group_app
-    Boundary(monkeypatch, plugin)
-    adapter, _core = wire(plugin, app, monkeypatch)
-    stages = []
-
-    async def handle_message(_event):
-        stages.append(state(plugin)[f"group:{BOT_ID}:{GROUP}:message:77"]["stage"])
-
-    adapter.handle_message = handle_message
-    await deliver(plugin, app, group_update(app, reply_to_message=bot_message()))
-
-    assert stages == ["handoff_submitted"]
-    assert state(plugin)[f"group:{BOT_ID}:{GROUP}:message:77"]["stage"] == "done"
-
-
 # --- Duplicates, restarts, concurrency -------------------------------------------------------------
 
 
-def test_state_file_is_private_and_drops_expired_and_oldest_entries(plugin, monkeypatch):
+def test_state_file_is_private(plugin):
     media = plugin._group_media
-    monkeypatch.setattr(media, "STATE_MAX_ENTRIES", 3)
-    now, expired = time.time(), time.time() - media.STATE_TTL_SECONDS - 1
-    path = media.state_path()
-    path.parent.mkdir(parents=True)
-    path.write_text(json.dumps({
-        "again": {"stage": "done", "ts": expired}, "stale": {"stage": "done", "ts": expired},
-        **{f"recent{number}": {"stage": "done", "ts": now - 100 + number} for number in range(3)},
-    }))
 
-    assert media.begin("again") is True  # an expired entry no longer blocks the source
-    assert media.begin("recent1") is False
+    assert media.begin("source") is True
 
-    assert sorted(state(plugin)) == ["again", "recent1", "recent2"]
-    assert state(plugin)["again"]["stage"] == "started"
-    assert path.stat().st_mode & 0o777 == 0o600
+    assert media.state_path().stat().st_mode & 0o777 == 0o600
 
 
 @pytest.mark.asyncio

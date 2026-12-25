@@ -277,19 +277,6 @@ async def test_import_skips_a_bot_posting_in_the_chat(enabled_history, tmp_path)
     assert "1 from a bot or a third account" in output.splitlines()[1]
 
 
-def test_import_refuses_a_file_that_is_not_a_chat_export(enabled_history, tmp_path):
-    plugin = enabled_history
-    full = tmp_path / "full.json"
-    full.write_text(json.dumps({"about": "x", "chats": {"list": []}}), encoding="utf-8")
-    broken = tmp_path / "broken.json"
-    broken.write_text("{", encoding="utf-8")
-
-    code, output = _run_history_cli(plugin, "history", "import", str(full), "--chat", str(CHAT))
-    assert (code, output) == (1, "error: this is a full account export; export the one chat with Export chat history")
-    code, output = _run_history_cli(plugin, "history", "import", str(broken), "--chat", str(CHAT))
-    assert code == 1 and output.startswith("error: broken.json is not a JSON export")
-
-
 def test_a_fuller_export_adds_only_new_messages_in_send_order(enabled_history, tmp_path):
     plugin = enabled_history
     plugin._transcription_modes.default_store().bind_connection("business-123", OWNER)

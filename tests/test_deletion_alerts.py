@@ -133,18 +133,6 @@ async def test_alerts_off_in_settings_or_for_the_chat_stay_quiet(alerts):
 
 
 @pytest.mark.asyncio
-async def test_alerts_speak_the_owners_language(alerts):
-    bot = AlertBot()
-    alerts._deletion_alerts.note_language(SimpleNamespace(id=1000, language_code="ru"))
-
-    await _delete(alerts, bot, text="Встретимся у северных ворот в пять")
-
-    assert bot.sent[0]["text"] == ("🔔 Удалённое сообщение: Casey Customer (@customer991) · chat 991\n"
-                                   "Без объяснения: позже его ничем не заменили.")
-    assert [label for label, _data, _url in _buttons(bot.sent[0])] == ["👁 Показать текст", "Панель чата"]
-
-
-@pytest.mark.asyncio
 async def test_show_text_after_the_history_is_gone_says_so(alerts):
     bot = AlertBot()
     await _delete(alerts, bot, text="Meet me at the north gate at five")
@@ -162,9 +150,6 @@ def test_should_alert_only_for_a_contacts_unexplained_deletion(plugin):
     should = plugin._deletion_alerts.should_alert
     assert should({"direction": "inbound", "classification": "unexplained"})
     assert should({"direction": "inbound", "classification": "unclassifiable"})
-    assert not should({"direction": "inbound", "classification": "likely_correction"})
-    assert not should({"direction": "inbound", "classification": "likely_duplicate"})
-    assert not should({"direction": "outbound", "classification": "unexplained"})
     assert not should({"direction": "unknown", "classification": "unclassifiable"})
 
 

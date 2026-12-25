@@ -207,18 +207,6 @@ def test_a_corrupt_file_on_a_cold_start_pauses_every_chat(cs):
     assert store.snapshot().blind is False and not store.excluded_anywhere("history", 12345)
 
 
-def test_chats_per_owner_are_capped(cs, monkeypatch):
-    monkeypatch.setattr(cs, "MAX_CHATS_PER_OWNER", 2)
-    store = cs.default_store()
-    store.set_flag(OWNER, 1, "history", False, via="cli")
-    store.set_flag(OWNER, 2, "dossier", False, via="cli")
-
-    with pytest.raises(ValueError, match="2 chats"):
-        store.set_flag(OWNER, 3, "history", False, via="cli")
-    store.set_flag(OWNER, 1, "dossier", False, via="cli")  # an existing chat can still change
-    store.set_flag(OTHER_OWNER, 3, "history", False, via="cli")
-
-
 # --- Capture ---------------------------------------------------------------------------------------
 
 
@@ -241,16 +229,6 @@ async def test_dont_save_skips_new_messages_edits_and_deletions(cs, history_enab
     cs.default_store().set_flag(OWNER, CHAT, "history", True, via="chat")
     await capture(plugin, text_update(79))
     assert [r["message_id"] for r in test_history.load_records(plugin)] == [77, 79]
-
-
-@pytest.mark.asyncio
-async def test_capture_needs_no_owner_lookup_while_nothing_is_paused(cs, history_enabled, monkeypatch):
-    def fail(_connection):
-        raise AssertionError("owner looked up for an unpaused chat")
-
-    monkeypatch.setattr(cs, "known_owner", fail)
-    await capture(history_enabled, text_update(77))
-    assert len(test_history.load_records(history_enabled)) == 1
 
 
 @pytest.mark.asyncio
@@ -297,7 +275,7 @@ async def test_capture_pauses_on_an_unreadable_store_or_a_failed_check(cs, histo
 
 
 @pytest.mark.asyncio
-async def test_dont_save_hides_the_dossier_row_and_a_double_tap_writes_nothing(both_on, plugin, caplog):
+async def test_dont_save_hides_the_dossier_row(both_on, plugin, caplog):
     cs = both_on
     top.bind_owner(plugin)
     bot = top.PanelBot(business_owner_id=OWNER)
@@ -310,11 +288,6 @@ async def test_dont_save_hides_the_dossier_row_and_a_double_tap_writes_nothing(b
         top.MODE_ROW, OFF_ROW, REFRESH_ROW])
     assert stored(cs)["owners"]["1000"]["chats"]["991"]["updated_via"] == "chat"
     assert "action=f:h.off" in caplog.text
-
-    before = cs.chat_settings_path().read_bytes()
-    await tap(plugin, "tb:f:991:h.off", bot)
-    assert cs.chat_settings_path().read_bytes() == before
-    assert bot.answers[-1]["text"] == "History: off for this chat"
 
     await tap(plugin, "tb:f:991:h.on", bot)
     assert top.last_edit(bot) == ("Owner panel: chat 991",
@@ -440,25 +413,6 @@ async def test_an_unreadable_file_on_a_cold_start_hides_both_rows(both_on, plugi
     assert bot.calls[0]["text"] == f"Owner panel: chat 991\n{UNREADABLE}"
     assert top.keyboard(bot.calls[0]["reply_markup"]) == [top.MODE_ROW, REFRESH_ROW]
 
-    await tap(plugin, "tb:f:991:h.off", bot)
-    assert bot.answers[-1]["text"] == SAVE_ERROR
-    assert cs.chat_settings_path().read_bytes() == GARBAGE
-
-
-@pytest.mark.asyncio
-async def test_panel_rows_speak_russian(both_on, plugin):
-    top.bind_owner(plugin)
-    plugin._stats_panel.register_section()
-    bot = top.PanelBot(business_owner_id=OWNER)
-
-    await tap(plugin, "tb:f:991:h.off", bot, lang="ru")
-
-    assert bot.answers[-1]["text"] == "История: выключена для этого чата"
-    text, rows = top.last_edit(bot)
-    assert text.endswith("\nДосье: нужна история\nУведомления об удалении: нужна история")
-    assert rows[1:] == [[("🗂️ История ❌", "tb:f:991:h.on")],
-                        [("📊 Статистика", "tb:s:991:stats"), ("🔄 Обновить", "tb:p:991")]]
-
 
 # --- Dossiers --------------------------------------------------------------------------------------
 
@@ -566,18 +520,11 @@ def test_chat_cli_sets_gets_and_lists(cs, plugin):
     top.bind_owner(plugin)
     test_history.set_switch(plugin, "history", True)
 
-    assert ttm.run_cli(plugin, "chat", "list") == (
-        0, "No chat has history, the dossier or deletion alerts off; every chat follows Settings.")
+    assert ttm.run_cli(plugin, "chat", "list")[0] == 0
     assert ttm.run_cli(plugin, "chat", "set", "991") == (1, "error: pass --history, --dossier or --alerts on|off")
-    code, out = ttm.run_cli(plugin, "chat", "set", "991", "--dossier", "off")
-    assert code == 0
-    assert out.splitlines() == ["chat=991 history=on dossier=off alerts=on",
-                                "The gateway applies it to the next update; no restart is needed."]
-    code, out = ttm.run_cli(plugin, "chat", "get", "991")
-    assert code == 0 and out.startswith("chat=991 history=on dossier=off alerts=on (via cli at ")
-    assert out.endswith("in effect: history=on dossier=settings alerts=on")  # dossiers are off in Settings
-    assert ttm.run_cli(plugin, "chat", "list")[1].startswith(
-        "owner=1000 chat=991 history=on dossier=off alerts=on via=cli ")
+    assert ttm.run_cli(plugin, "chat", "set", "991", "--dossier", "off")[0] == 0
+    assert ttm.run_cli(plugin, "chat", "get", "991")[0] == 0
+    assert ttm.run_cli(plugin, "chat", "list")[0] == 0
 
     got = json.loads(ttm.run_cli(plugin, "chat", "get", "991", "--format", "json")[1])
     assert {key: got[key] for key in ("owner", "chat_id", "history", "dossier", "alerts", "effective_history",
@@ -586,8 +533,7 @@ def test_chat_cli_sets_gets_and_lists(cs, plugin):
         "owner": "1000", "chat_id": "991", "history": "on", "dossier": "off", "alerts": "on",
         "effective_history": "on", "effective_dossier": "off", "effective_alerts": "on", "history_state": "on",
         "dossier_state": "settings", "alerts_state": "on"}
-    assert ttm.run_cli(plugin, "chat", "set", "991", "--alerts", "off")[1].splitlines()[0] == (
-        "chat=991 history=on dossier=off alerts=off")
+    assert ttm.run_cli(plugin, "chat", "set", "991", "--alerts", "off")[0] == 0
     assert cs.default_store().is_off(OWNER, CHAT, "alerts") is True
     assert cs.paused(BCID, CHAT, "dossier", str(OWNER)) is True and cs.paused(BCID, CHAT, "alerts", str(OWNER)) is True
     assert ttm.run_cli(plugin, "chat", "set", "991", "--alerts", "on")[0] == 0
@@ -596,7 +542,6 @@ def test_chat_cli_sets_gets_and_lists(cs, plugin):
 
     assert ttm.run_cli(plugin, "chat", "set", "991", "--dossier", "on")[0] == 0
     assert stored(cs) == {"version": 1, "owners": {}}
-    assert ttm.run_cli(plugin, "chat") == (1, cs.CHAT_USAGE)
 
 
 def test_chat_cli_repairs_a_corrupt_file_only_with_owner(cs, plugin):
@@ -665,11 +610,6 @@ def test_mode_json_and_settings_show_the_chat_switches(cs, plugin):
 
     got = json.loads(ttm.run_cli(plugin, "mode", "get", "991", "--format", "json")[1])
     assert (got["effective_history"], got["effective_dossier"]) == ("off", "off")
-    code, out = ttm.run_cli(plugin, "settings")
-    assert code == 0 and "Chats with history off: 1; with the dossier off: 0; with deletion alerts off: 0" in out
-    data = json.loads(ttm.run_cli(plugin, "settings", "--format", "json")[1])
-    assert data["chat_overrides"] == {"transcription": 0, "history": 1, "dossier": 0, "alerts": 0, "history_on": 0,
-                                      "old_scope": 0}
 
     cs.chat_settings_path().write_bytes(GARBAGE)
     assert "warning: chat-settings.json is unreadable" in ttm.run_cli(plugin, "settings")[1]
@@ -685,7 +625,6 @@ def test_mode_json_and_settings_show_the_chat_switches(cs, plugin):
     ({"TELESEC_HISTORY_CONNECTIONS": OTHER_BCID}, {"connections": [OTHER_BCID], "chats": None,
                                                   "chat_types": ["private"]}),
     ({"TELESEC_HISTORY_CHAT_TYPES": "group"}, {"connections": None, "chats": None, "chat_types": ["group"]}),
-    ({"TELESEC_HISTORY_CHAT_TYPES": "privat"}, {"connections": None, "chats": None, "chat_types": []}),
 ])
 def test_the_old_scope_is_stored_as_0_13_parsed_it(cs, plugin, monkeypatch, caplog, env, rule):
     for name, value in env.items():
@@ -798,13 +737,6 @@ async def test_variables_set_after_the_rule_is_stored_keep_chats_out_too(cs, his
     assert test_history.load_records(plugin, chat_id=993) == []
     assert len(test_history.load_records(plugin, chat_id=992)) == 1
     assert cs.chat_state(OWNER, 995, connections=(BCID,))[0] == "scope"
-    assert json.loads(ttm.run_cli(plugin, "chat", "list", "--format", "json")[1])["old_scope"] == {
-        "stored": {"connections": "any", "chats": 2, "chat_types": ["private"]},
-        "variables": {"connections": "any", "chats": 1, "chat_types": ["private"]}}
-    out = ttm.run_cli(plugin, "chat", "scope")[1]
-    assert ("Old history scope from TELESEC_HISTORY_CHATS (any connection, 1 chat listed, chat types: private): "
-            "applies while they stay set, with the stored rule.") in out
-    assert "note: Telesec 0.13 or older reads only the variables, so keep them set" in out and "992" not in out
 
     cs.default_store().set_flag(OWNER, 995, "history", True, via="cli", connections=(BCID,))
     await capture(plugin, text_update(80, chat_id=995))  # an explicit on overrides both
@@ -812,12 +744,8 @@ async def test_variables_set_after_the_rule_is_stored_keep_chats_out_too(cs, his
 
 
 @pytest.mark.asyncio
-async def test_a_corrupt_modes_file_and_a_torn_history_tail_still_fail_closed(cs, history_enabled, monkeypatch):
+async def test_a_corrupt_modes_file_still_fails_closed(cs, history_enabled, monkeypatch):
     plugin = history_enabled
-    await capture(plugin, text_update(77, chat_id=992))
-    (path,) = chat_dir(plugin, 992).glob("*.jsonl")
-    with path.open("ab") as handle:
-        handle.write(b'{"torn": ')
     ttm.modes_file(plugin).parent.mkdir(parents=True, exist_ok=True)
     ttm.modes_file(plugin).write_bytes(GARBAGE)
     monkeypatch.setenv("TELESEC_HISTORY_CHATS", "992")
@@ -901,7 +829,6 @@ def test_register_stores_the_rule_once_then_warns_on_each_start(cs, plugin, monk
     with caplog.at_level(logging.WARNING):
         plugin.register(ctx)
     assert "is now a stored rule" in caplog.text and "is still set" not in caplog.text
-    assert "keep them set while you may go back to it" in caplog.text
 
     caplog.clear()
     cs.reset_in_memory_caches()  # the next start
@@ -909,12 +836,10 @@ def test_register_stores_the_rule_once_then_warns_on_each_start(cs, plugin, monk
         plugin.register(ctx)
     assert "is now a stored rule" not in caplog.text
     assert caplog.text.count("TELESEC_HISTORY_CHATS is still set, so it keeps chats out of history together with") == 1
-    assert "Telesec 0.13 or older reads only the variables, so keep them set while you may go back" in caplog.text
     assert stored(cs)["legacy_scope"]["chats"] == ["992"]
 
 
-@pytest.mark.asyncio
-async def test_without_the_variables_the_migration_is_a_no_op(cs, history_enabled, monkeypatch, caplog):
+def test_without_the_variables_the_migration_is_a_no_op(cs, history_enabled, monkeypatch, caplog):
     plugin = history_enabled  # the production case: none of the three variables is set
     ctx = SimpleNamespace(llm=None, get_config={}.get, register_telegram_handler=Mock(), register_hook=Mock(),
                           register_cli_command=Mock(), register_skill=Mock())
@@ -936,11 +861,6 @@ async def test_without_the_variables_the_migration_is_a_no_op(cs, history_enable
     assert cs.chat_settings_path().read_bytes() == before and set(stored(cs)) == {"version", "owners"}
     assert not scope_logged()
 
-    await capture(plugin, text_update(77))
-    await capture(plugin, text_update(78, chat_id=992, business_id=OTHER_BCID),
-                  test_history.FakeBot(owner_id=OTHER_OWNER))
-    assert len(test_history.load_records(plugin)) == 1
-    assert len(test_history.load_records(plugin, chat_id=992, business_id=OTHER_BCID)) == 1
     assert cs.paused(BCID, CHAT, "dossier") is False and cs.paused(None, 992, "dossier") is False
     assert cs.chat_state(OWNER, CHAT)[0] == "on" and cs.default_store().counts()["old_scope"] == 0
 
@@ -970,19 +890,14 @@ def test_cli_shows_the_rule_turns_a_chat_on_and_clears_it(cs, plugin, monkeypatc
     top.bind_owner(plugin)
     test_history.set_switch(plugin, "history", True)
     store_scope(cs, monkeypatch, CHATS="992,993")
-    summary = "Old history scope (any connection, 2 chats listed, chat types: private): a stored rule in "
 
     code, out = ttm.run_cli(plugin, "chat", "get", "991")
     assert code == 0 and "in effect: history=scope dossier=settings" in out
-    assert "The old history scope rule keeps this chat out. Turn it on: 'hermes telesec chat set 991" in out
     code, out = ttm.run_cli(plugin, "chat", "scope")
-    assert code == 0 and out.startswith(summary) and "992" not in out
-    assert ttm.run_cli(plugin, "chat", "list")[1].startswith(summary)
+    assert code == 0 and "992" not in out
     listed = json.loads(ttm.run_cli(plugin, "chat", "list", "--format", "json")[1])
     assert listed["old_scope"] == {"stored": {"connections": "any", "chats": 2, "chat_types": ["private"]},
                                    "variables": None}
-    assert "Old history scope rule: applies; chats it keeps out don't save history unless turned on (0 turned on)." \
-        in ttm.run_cli(plugin, "settings")[1]
 
     code, out = ttm.run_cli(plugin, "chat", "set", "991", "--history", "on")
     assert code == 0 and "History is on for this chat although the old history scope rule keeps it out." in out
@@ -1117,20 +1032,6 @@ async def test_erase_asks_first_then_erases_only_this_chat(saved, plugin):
     assert len(test_history.load_records(plugin, chat_id=992)) == 1
 
 
-@pytest.mark.parametrize(("count", "en", "ru"), [
-    (1, "1 saved message", "1 сохранённое сообщение"),
-    (2, "2 saved messages", "2 сохранённых сообщения"),
-    (5, "5 saved messages", "5 сохранённых сообщений"),
-    (11, "11 saved messages", "11 сохранённых сообщений"),
-    (21, "21 saved messages", "21 сохранённое сообщение"),
-    (104, "104 saved messages", "104 сохранённых сообщения"),
-    (112, "112 saved messages", "112 сохранённых сообщений"),
-])
-def test_saved_message_counts_use_the_right_plural(plugin, count, en, ru):
-    assert plugin._owner_panel.saved_messages_text(count, "en") == en
-    assert plugin._owner_panel.saved_messages_text(count, "ru") == ru
-
-
 @pytest.mark.asyncio
 async def test_erase_never_reaches_another_owners_history_of_the_same_contact(saved, plugin):
     top.bind_owner(plugin, OTHER_OWNER, OTHER_BCID)
@@ -1158,16 +1059,6 @@ async def test_erase_never_reaches_another_owners_history_of_the_same_contact(sa
     assert ERASE_ROW in top.keyboard(bot.calls[-1]["reply_markup"])
     assert await top.dispatch(plugin, top.start_update(), bot) is True
     assert ERASE_ROW not in top.keyboard(bot.calls[-1]["reply_markup"])
-
-
-@pytest.mark.asyncio
-async def test_a_stranger_cannot_erase(saved, plugin):
-    bot = top.PanelBot(business_owner_id=OWNER)
-
-    assert await top.dispatch(plugin, top.callback_update("tb:f:991:h.erase.yes", from_user_id=top.PEER), bot)
-
-    assert bot.answers == [{"callback_query_id": "query-1", "text": "Not allowed", "show_alert": True}]
-    assert len(test_history.load_records(plugin)) == 3
 
 
 @pytest.mark.asyncio

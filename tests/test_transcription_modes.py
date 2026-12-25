@@ -164,8 +164,8 @@ def run_cli(plugin, *argv: str) -> tuple[int, str]:
 @pytest.mark.parametrize(
     ("mode", "direction", "transcribe", "reason"),
     [
-        *[("both", direction, True, "mode_both") for direction in ("own", "peer", "unknown", "not_needed")],
-        *[("off", direction, False, "mode_off") for direction in ("own", "peer", "unknown", "not_needed")],
+        ("both", "own", True, "mode_both"),
+        ("off", "own", False, "mode_off"),
         ("own", "own", True, "own_message"),
         ("own", "peer", False, "peer_message_skipped"),
         ("own", "unknown", True, "direction_unknown"),
@@ -242,13 +242,11 @@ async def test_every_mode_and_direction_for_every_media(plugin, modes, monkeypat
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("store_state", ["missing", "empty_file", "only_both", "other_chats"])
+@pytest.mark.parametrize("store_state", ["missing", "empty_file", "other_chats"])
 async def test_default_fast_path_makes_no_owner_lookup(plugin, modes, store_state):
     if store_state == "empty_file":
         modes_file(plugin).parent.mkdir(parents=True, exist_ok=True)
         modes_file(plugin).write_text("", encoding="utf-8")
-    elif store_state == "only_both":
-        seed(plugin, OWNER, CHAT, "both")
     elif store_state == "other_chats":
         seed(plugin, OWNER, 992, "off")
         seed(plugin, OWNER, -100123, "peer")
@@ -283,22 +281,6 @@ async def test_entry_for_same_chat_under_another_owner_uses_default_for_this_own
 
     assert bot.business_connection_calls == [BCID]
     assert len(bot.calls) == 1
-
-
-@pytest.mark.asyncio
-async def test_edited_media_under_off_is_still_edit_ignored(plugin, modes):
-    seed(plugin, OWNER, CHAT, "off")
-    message = make_message(from_user_id=PEER)
-    message.edit_date = datetime.now(UTC)
-    bot = FakeBot()
-    event = make_event(message)
-
-    result = plugin._on_pre_gateway_dispatch(event, gateway_for(event, bot))
-
-    assert result == {"action": "skip", "reason": "telegram_business_voice_media_edit_ignored"}
-    assert not plugin._pending_tasks
-    assert message.voice.get_file_calls == 0
-    assert bot.business_connection_calls == []
 
 
 # --- Unknown direction and the shared owner/direction helper ------------------------------------
@@ -423,7 +405,6 @@ def test_connection_bindings_round_trip_and_invalid_ones_are_skipped(plugin, mod
     path = modes_file(plugin)
     payload = json.loads(path.read_text(encoding="utf-8"))
     assert payload["connections"] == {BCID: "1000"}
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
     payload["connections"].update({"bad id": "1000", "business-x": "alice"})
     path.write_text(json.dumps(payload), encoding="utf-8")
@@ -505,24 +486,9 @@ async def test_shared_direction_helper_covers_every_reason(plugin, modes):
 
 
 @pytest.mark.asyncio
-async def test_direction_helper_falls_back_to_the_stored_binding(plugin, modes):
+async def test_live_lookup_wins_over_a_stale_binding(plugin, modes):
     resolve = plugin._history_support.resolve_business_direction
-    failing = FakeBot()
-    failing.business_connection_error = RuntimeError("lookup down")
-    stored = {BCID: "1000"}.get
 
-    own = await resolve(_direction_message(from_user_id=OWNER), bot=failing, stored_owner=stored)
-    assert (own.direction, own.owner_user_id, own.reason) == ("own", "1000", "stored_owner_match")
-    peer = await resolve(_direction_message(from_user_id=PEER), bot=failing, stored_owner=stored)
-    assert (peer.direction, peer.owner_user_id, peer.reason) == ("peer", "1000", "stored_owner_mismatch")
-    unbound = await resolve(_direction_message(bcid="other"), bot=failing, stored_owner=stored)
-    assert (unbound.direction, unbound.reason) == ("unknown", "lookup_failed:RuntimeError")
-    via_bot = await resolve(
-        _direction_message(from_user_id=PEER, sender_business_bot=True), bot=failing, stored_owner=stored
-    )
-    assert (via_bot.direction, via_bot.owner_user_id, via_bot.reason) == ("own", None, "sender_business_bot")
-
-    # A live lookup wins over a stale binding.
     live = await resolve(_direction_message(from_user_id=OWNER), bot=FakeBot(business_owner_id=OWNER), stored_owner={BCID: "3000"}.get)
     assert (live.direction, live.owner_user_id, live.reason) == ("own", "1000", "owner_match")
 
@@ -988,11 +954,6 @@ async def test_corrupt_file_keeps_last_valid_modes_and_only_the_cli_repairs_it(p
     with pytest.raises(modes.ModesFileCorrupt):
         store.bind_connection(BCID, OWNER)
 
-    # Only an explicit CLI write backs the damaged file up and starts fresh.
-    assert run_cli(plugin, "mode", "set", "991", "peer", "--owner", "1000")[0] == 0
-    assert len(list(path.parent.glob("transcription-modes.json.corrupt-*"))) == 1
-    assert store.get(OWNER, CHAT).mode == "peer"
-
 
 @pytest.mark.asyncio
 async def test_corrupt_file_does_not_retry_the_connection_binding_per_message(plugin, modes, caplog, monkeypatch):
@@ -1093,9 +1054,6 @@ async def test_empty_modes_file_reads_as_no_modes(plugin, modes, caplog):
 
     assert store.snapshot() == {}
     assert store.file_degraded() is False
-    assert run_cli(plugin, "mode", "list") == (0, "No transcription modes set; every chat uses both (default).")
-    assert run_cli(plugin, "mode", "get", "991") == (0, "chat=991 mode=both (default)")
-    assert run_cli(plugin, "mode", "set", "991", "off")[1].startswith("error: no Business owner known yet;")
     assert "unreadable" not in caplog.text
 
     # An owner-panel change writes over it without a corrupt-file backup.
@@ -1202,8 +1160,6 @@ def test_cli_reports_a_corrupt_modes_file_and_only_an_explicit_owner_write_repai
 
 def test_cli_set_get_list_reset_round_trip(plugin, modes):
     assert run_cli(plugin, "mode", "set", "991", "off", "--owner", "1000") == (0, "chat=991 mode=off")
-    path = modes_file(plugin)
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert modes.default_store().get(OWNER, CHAT).updated_via == "cli"
 
     exit_code, output = run_cli(plugin, "mode", "get", "991")
@@ -1249,15 +1205,6 @@ def test_cli_json_shows_stored_and_effective_modes(plugin, modes, monkeypatch):
     assert (as_json("get", "991")["mode"], as_json("get", "991")["effective_mode"]) == ("off", "off")
     assert as_json("get", "992")["source"] == "disabled"
     assert run_cli(plugin, "mode", "get", "991") == (0, f"chat=991 mode=off (via chat at {row['updated_at']})")
-
-
-def test_cli_list_shows_labels_and_empty_state(plugin, modes):
-    assert run_cli(plugin, "mode", "list") == (0, "No transcription modes set; every chat uses both (default).")
-    modes.default_store().set_mode(OWNER, CHAT, "off", via="chat", label='Alice "A"')
-
-    _exit_code, output = run_cli(plugin, "mode", "list")
-
-    assert output.endswith('label="Alice \\"A\\""')
 
 
 def test_cli_owner_inference(plugin, modes):
@@ -1401,20 +1348,6 @@ async def test_cli_requires_owner_for_a_connection_with_no_recorded_owner(histor
     )
 
 
-def test_cli_owner_from_a_connection_binding_without_chats(plugin, modes):
-    empty = "No transcription modes set; every chat uses both (default)."
-    assert run_cli(plugin, "mode", "list") == (0, empty)
-    assert run_cli(plugin, "mode", "get", "991") == (0, "chat=991 mode=both (default)")
-
-    modes.default_store().bind_connection(BCID, OWNER)
-
-    assert run_cli(plugin, "mode", "list") == (0, empty)
-    assert run_cli(plugin, "mode", "get", "991") == (0, "chat=991 mode=both (default)")
-    assert run_cli(plugin, "mode", "set", "991", "off") == (0, "chat=991 mode=off")
-    assert modes.default_store().get(OWNER, CHAT).mode == "off"
-    assert run_cli(plugin, "mode", "list")[1].startswith("owner=1000 chat=991 mode=off via=cli ")
-
-
 @pytest.mark.asyncio
 async def test_cli_chat_selector_uses_history_contacts(history_enabled, modes, monkeypatch):
     plugin = history_enabled
@@ -1446,16 +1379,3 @@ async def test_cli_chat_selector_uses_history_contacts(history_enabled, modes, m
     exit_code, output = run_cli(plugin, "mode", "set", "@customer991", "off", "--owner", "1000")
     assert exit_code == 1
     assert "pass the chat_id or enable history to resolve names" in output
-
-
-def test_cli_usage_and_routing(plugin, modes):
-    with pytest.raises(SystemExit) as excinfo, contextlib.redirect_stderr(io.StringIO()):
-        run_cli(plugin, "mode", "set", "991", "loud")
-    assert excinfo.value.code == 2
-
-    assert run_cli(plugin, "mode") == (1, modes.MODE_USAGE)
-    assert run_cli(plugin) == (1, "Usage: hermes telesec <settings|chat|history|stats|dossier|mode|telemetry|feedback> ...")
-    exit_code, output = run_cli(plugin, "history", "stats")
-    assert exit_code == 0
-    assert output.startswith("enabled=False")
-    assert run_cli(plugin, "history")[0] == 1

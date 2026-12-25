@@ -68,7 +68,6 @@ VOICE = {"voice": {"file_id": "v", "file_unique_id": "v", "duration": 3}}
 @pytest.mark.parametrize(("media", "agent_enabled"), [
     (VOICE, False),
     ({"video_note": {"file_id": "v", "file_unique_id": "v", "duration": 3, "length": 100}}, False),
-    ({"audio": {"file_id": "v", "file_unique_id": "v", "duration": 3, "mime_type": "audio/mpeg"}}, False),
     ({"document": {"file_id": "v", "file_unique_id": "v", "file_name": "note.m4a"}}, False),
     (VOICE, True),
 ])

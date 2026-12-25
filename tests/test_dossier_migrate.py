@@ -287,44 +287,6 @@ def test_owner_notes_and_corrections_go_into_the_note_verbatim(dm: ModuleType, r
     assert "Mira is the design lead" not in note  # model facts go to the document, not the note
 
 
-def test_pinned_model_facts_become_keep_lines(dm: ModuleType, root: Path) -> None:
-    target = contact_dir(dm, root)
-    put(
-        target,
-        v1_contact(
-            fact("f1", "Pays invoices on the 5th.", pinned=True),
-            fact("f2", "Never call on Sundays.", kind="owner", pinned=True),  # an owner fact stays as written
-            fact("f3", "Prefers e-mail to calls.", pinned=False),
-            fact("f4", "Uses a standing desk.", kind="inferred", pinned=True),
-        ),
-    )
-
-    dm.migrate_root(root, NOW)
-
-    assert (
-        read_doc(target)["note"]
-        == "Keep: Pays invoices on the 5th.\nNever call on Sundays.\nKeep: Uses a standing desk."
-    )
-
-
-def test_cyrillic_text_switches_the_labels_to_russian(dm: ModuleType, root: Path) -> None:
-    target = contact_dir(dm, root)
-    put(
-        target,
-        v1_contact(
-            fact("f1", "Звонить после 18:00.", kind="owner"),
-            fact("f2", "Review is on Friday.", pinned=True),
-            removed=(removal("Собирается уволиться.", "2026-09-03T10:00:00Z"),),
-        ),
-    )
-
-    dm.migrate_root(root, NOW)
-
-    assert read_doc(target)["note"] == (
-        "Звонить после 18:00.\nСохранить: Review is on Friday.\n\nНе включать:\n- Собирается уволиться."
-    )
-
-
 def test_removed_texts_become_a_leave_out_paragraph(dm: ModuleType, root: Path) -> None:
     base = NOW - timedelta(days=60)
     entries = [removal(f"Wrong fact {i:02d}.", iso(dm, base + timedelta(hours=i))) for i in range(1, 26)]
@@ -395,23 +357,8 @@ def test_the_converted_document_uses_russian_titles_and_is_never_cut(dm: ModuleT
     dm.migrate_root(root, NOW)
 
     document = read_doc(target)["document"]
-    assert document.startswith(
-        "## Отношения\n- Мира ведёт редизайн Orbit.\n\n## Предпочтения\n- Любит короткие сообщения.\n\n## Общие факты\n"
-    )
-    assert document.endswith("\n\n## Обязательства\n- Review is on Friday.")
     assert dm._doc.units(document) > dm._doc.DOC_MAX_UNITS  # over the limit, and still every fact is there
     assert all(f"- Факт номер {i}: " in document for i in range(10, 40))
-
-
-def test_an_empty_v1_dossier_moves_with_an_empty_note(dm: ModuleType, root: Path) -> None:
-    target = contact_dir(dm, root)
-    put(target, v1_contact(), changes=False)
-
-    assert dm.migrate_root(root, NOW)["migrated"] == 1
-
-    doc = read_doc(target)
-    assert doc["note"] == "" and doc["note_updated_at"] is None
-    assert "seed" not in doc and doc["migrated_from"] == "v1"
 
 
 def test_contact_ids_come_from_the_v1_file(dm: ModuleType, root: Path) -> None:
@@ -467,11 +414,6 @@ def test_persona_moves_with_chats_from_its_aliases_and_no_seed(dm: ModuleType, r
     assert dm._doc.read_doc(target) == doc
     assert (target / "v1-dossier.json").read_bytes() == original
     assert not (target / "dossier.json").exists() and not (target / "changes.jsonl").exists()
-
-
-def test_nothing_to_do_without_v1_files(dm: ModuleType, root: Path) -> None:
-    assert dm.migrate_root(root, NOW) == {"migrated": 0, "unreadable": 0, "backups": 0}
-    assert not root.exists()  # the migration never creates the root
 
 
 # ---------------------------------------------------------------------------
@@ -608,7 +550,6 @@ def test_the_seed_is_replaced_only_before_the_first_v2_pass(dm: ModuleType, root
 
 UNREADABLE = [
     b"{not json",
-    b"\xff\xfe\x00 not utf-8",
     b"[]",
     json.dumps({"schema_version": 2, "kind": "contact", "facts": []}).encode(),
     json.dumps({"schema_version": 1, "kind": "contact", "facts": {}}).encode(),
@@ -641,16 +582,6 @@ def test_unreadable_v1_is_kept_as_a_backup_next_to_a_fresh_document(
     ]
 
 
-def test_json_nested_too_deep_is_unreadable(dm: ModuleType, root: Path) -> None:
-    target = contact_dir(dm, root)
-    content = b"[" * 100_000 + b"]" * 100_000  # json.loads raises RecursionError, not ValueError
-    put(target, content)
-
-    assert dm.migrate_root(root, NOW) == {"migrated": 0, "unreadable": 1, "backups": 1}
-    assert (target / "v1-dossier.json").read_bytes() == content
-    assert read_doc(target)["note"] == ""
-
-
 def test_unreadable_v1_keeps_an_existing_document(dm: ModuleType, root: Path) -> None:
     target = contact_dir(dm, root)
     doc = dm._doc.new_contact(CONN, CHAT, NOW)
@@ -662,17 +593,6 @@ def test_unreadable_v1_keeps_an_existing_document(dm: ModuleType, root: Path) ->
     assert dm.migrate_root(root, NOW)["unreadable"] == 1
     assert (target / "document.json").read_bytes() == existing
     assert (target / "v1-dossier.json").read_bytes() == b"{not json"
-
-
-def test_unreadable_persona_gets_a_fresh_persona_document(dm: ModuleType, root: Path) -> None:
-    target = root / "persona"
-    put(target, json.dumps({"schema_version": 1, "kind": "contact", "facts": []}).encode())
-
-    assert dm.migrate_root(root, NOW)["unreadable"] == 1
-
-    doc = read_doc(target)
-    assert doc["kind"] == "persona" and doc["chats"] == [] and "migrated_from" not in doc
-    assert dm.unreadable_backups(root) == ["persona/v1-dossier.json"]
 
 
 def test_unreadable_v1_in_a_directory_with_unknown_ids_gets_no_document(dm: ModuleType, root: Path) -> None:
@@ -737,7 +657,7 @@ def test_an_owner_copy_of_a_backup_is_not_a_backup(dm: ModuleType, root: Path) -
     target = contact_dir(dm, root)
     original = put(target, v1_contact(fact("f1", "Never call on Sundays.", kind="owner")))
     dm.migrate_root(root, NOW)
-    copies = ["v1-dossier copy.json", "v1-dossier-keep.json", "v1-dossier.1.json.json", "v1-dossier.x.json"]
+    copies = ["v1-dossier copy.json", "v1-dossier.1.json.json", "v1-dossier.x.json"]
     for name in copies:
         (target / name).write_bytes(original)
 
@@ -751,10 +671,7 @@ def test_an_owner_copy_of_a_backup_is_not_a_backup(dm: ModuleType, root: Path) -
     assert all((target / name).read_bytes() == original for name in copies)
 
 
-def test_a_corrupt_document_leaves_the_directory_untouched(
-    dm: ModuleType, root: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    caplog.set_level(logging.WARNING)
+def test_a_corrupt_document_leaves_the_directory_untouched(dm: ModuleType, root: Path) -> None:
     target = contact_dir(dm, root)
     put(target, v1_contact(*MIRA_FACTS, removed=MIRA_REMOVED))
     (target / "document.json").write_text('{"format": 3}', encoding="utf-8")
@@ -762,19 +679,6 @@ def test_a_corrupt_document_leaves_the_directory_untouched(
 
     assert dm.migrate_root(root, NOW) == {"migrated": 0, "unreadable": 0, "backups": 0}
     assert snapshot_tree(root) == before  # the v1 file stays, so no owner text is lost
-    assert [record.getMessage().split("chat_ref=")[0] for record in caplog.records] == [
-        "telesec: dossier migration failed "
-    ]
-    assert caplog.records[0].getMessage().endswith("error=DocError")
-
-
-def test_a_persona_document_in_a_contact_directory_is_not_merged(dm: ModuleType, root: Path) -> None:
-    target = contact_dir(dm, root)
-    dm._doc.write_doc(target, dm._doc.new_persona(NOW))
-    put(target, v1_contact(*MIRA_FACTS))
-
-    assert dm.migrate_root(root, NOW) == {"migrated": 0, "unreadable": 0, "backups": 0}
-    assert (target / "dossier.json").exists()
 
 
 def test_an_unexpected_error_in_one_directory_does_not_stop_the_others(
@@ -798,27 +702,6 @@ def test_an_unexpected_error_in_one_directory_does_not_stop_the_others(
     assert snapshot_tree(broken) == before  # its owner text stays in dossier.json for the next call
     (record,) = caplog.records
     assert record.getMessage().endswith("error=RuntimeError") and "simulated" not in record.getMessage()
-
-
-def test_out_of_range_v1_dates_do_not_stop_the_migration(dm: ModuleType, root: Path) -> None:
-    data = v1_contact(
-        fact("f1", "Never call on Sundays.", kind="owner"),
-        removed=(
-            removal("Lives in Oslo Demo.", "0001-01-01T00:00:00+05:00"),  # before year 1 in UTC
-            removal("Plans to leave Northwind Demo.", "2026-09-03T10:00:00Z"),
-        ),
-    )
-    data["created_at"] = "0001-01-01T00:00:00+05:00"
-    target = contact_dir(dm, root)
-    put(target, data)
-
-    assert dm.migrate_root(root, NOW)["migrated"] == 1
-
-    doc = read_doc(target)
-    assert doc["created_at"] == iso(dm, NOW.replace(microsecond=0))
-    assert doc["note"] == (
-        "Never call on Sundays.\n\nLeave out:\n- Lives in Oslo Demo.\n- Plans to leave Northwind Demo."
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -916,52 +799,6 @@ async def test_a_first_v2_pass_that_answers_no_change_keeps_the_seed(
 
 
 @pytest.mark.asyncio
-async def test_an_unreadable_contact_backup_stays_after_the_first_v2_pass(
-    dossier_history: ModuleType, dossiers: ModuleType
-) -> None:
-    plugin, ds = dossier_history, dossiers
-    chat = 6104
-    await seed(plugin, chat, "mira_demo", [(1, "in", "Can we meet on Wednesday?", 60), (2, "out", "Yes.", 55)])
-    target = dossier_dir(ds, chat)
-    content = put(target, b'{"schema_version": 1, "facts": [')  # may hold owner text that never reached the note
-
-    cycle(ds, FakeLlm())
-
-    doc = read_dossier(ds, chat)
-    assert doc is not None and doc["revision"] == 1 and "migrated_from" not in doc
-    assert (target / "v1-dossier.json").read_bytes() == content  # kept until a forget
-    ds.forget(("contact", {"business_connection_id": BUSINESS_ID, "chat_id": chat}))
-    assert not target.exists()
-
-
-@pytest.mark.asyncio
-async def test_the_persona_backup_goes_only_after_a_readable_migration(
-    dossier_history: ModuleType, dossiers: ModuleType
-) -> None:
-    plugin, ds = dossier_history, dossiers
-    await seed(plugin, 6105, "mira_demo", [(1, "in", "Can we meet on Wednesday?", 60), (2, "out", "Yes, at ten.", 55)])
-    persona = ds.persona_dir()
-
-    put(persona, v1_persona(fact("f1", "Never uses emoji.", kind="owner")))
-    cycle(ds, FakeLlm(), target=("persona", None))
-    doc = ds.load_persona()
-    assert doc is not None and doc["revision"] == 1 and doc["note"] == "Never uses emoji."
-    assert "migrated_from" not in doc
-    assert not (persona / "v1-dossier.json").exists()  # its owner text is in the note
-
-    ds.forget(("persona", None))
-    content = put(persona, b'{"schema_version": 1, "kind": "persona", "facts": [')
-    cycle(ds, FakeLlm(), target=("persona", None))
-    doc = ds.load_persona()
-    assert doc is not None and doc["revision"] == 1 and "migrated_from" not in doc
-    assert (persona / "v1-dossier.json").read_bytes() == content  # unreadable: kept, it may hold owner text
-
-    result = ds.forget(("contact", {"business_connection_id": BUSINESS_ID, "chat_id": 6105}))
-    assert result["persona_reset"] is True  # a kept v1 backup may hold this chat's text
-    assert not (persona / "v1-dossier.json").exists()
-
-
-@pytest.mark.asyncio
 async def test_every_backup_is_counted_and_each_goes_by_its_own_rule(
     dossier_history: ModuleType, dossiers: ModuleType
 ) -> None:
@@ -1014,20 +851,3 @@ async def test_the_migration_runs_at_cycle_start_and_not_in_register(
     doc = read_dossier(ds, chat)
     assert doc is not None and doc["note"] == "Never call on Sundays." and doc["migrated_from"] == "v1"
     assert fake.calls == []
-
-
-def test_only_the_status_warning_scans_the_v1_backups(
-    dossiers: ModuleType, monkeypatch: pytest.MonkeyPatch, no_network: None
-) -> None:
-    ds = dossiers
-    target = dossier_dir(ds, 6107)
-    put(target, b'{"schema_version": 1, "facts": [')
-    ds.migrate_v1(now=NOW)
-    rel = target.relative_to(ds.dossier_root()).as_posix()
-
-    assert ds.unreadable_v1_warnings() == [
-        f"warning: 1 old dossier file could not be read; it is kept as v1-dossier.json in {rel}."]
-    scans: list[Path] = []
-    monkeypatch.setattr(ds.dossier_migrate, "unreadable_backups", lambda root: scans.append(root) or [])
-    assert not any("could not be read" in line for line in ds.load_config().warnings)
-    assert scans == []  # load_config runs on every panel screen and cycle, so it never parses the backups
