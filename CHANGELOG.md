@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.20.4 - 2026-12-26
+
+- Voice messages work in every profile of a gateway that serves several Hermes profiles (`gateway.multiplex_profiles`). In the gateway's launch profile, Telesec read the profile's keys outside its scope, where Hermes refuses them: on Hermes 1.0.2, group and Business recordings failed with `ELEVENLABS_API_KEY not set` although the key was in the profile's `.env`, and on Hermes 0.21.6 the transcript was posted but its cleanup failed with `UnscopedSecretError`. All Telegram handlers and the background history and dossier work now run in the scope of the profile whose bot got the update, so each profile uses only its own keys and data. Other profiles and single-profile gateways work as before.
+- **Changed on Hermes 0.21.6 to 0.22.2 with several profiles:** a key that the launch profile has only in the gateway's environment no longer reaches speech-to-text there, because these Hermes versions read a profile's keys only from its files. Put the key in the profile's `.env`. Hermes 0.22.3 and later also accept the environment for that profile ([record](docs/VERIFY.md#several-profiles-in-one-gateway-2026-12-26)).
 - Loading Telesec no longer sets up the HTTPS client for feedback, which cost every `hermes` process a few milliseconds of CPU. It is now set up when a feedback note is sent.
 
 ## 0.20.3 - 2026-12-23

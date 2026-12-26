@@ -46,6 +46,16 @@ except ModuleNotFoundError as exc:
         configured = os.getenv("HERMES_HOME")
         return Path(configured).expanduser() if configured else Path.home() / ".hermes"
 
+try:
+    from agent.secret_scope import is_multiplex_active
+except ModuleNotFoundError as exc:
+    if exc.name not in ("agent", "agent.secret_scope"):
+        raise
+
+    def is_multiplex_active() -> bool:
+        return False
+
+
 def _optional_telegram_error_type(module: Any, name: str) -> type[BaseException] | None:
     value = getattr(module, name, None)
     return value if isinstance(value, type) and issubclass(value, BaseException) else None
@@ -431,6 +441,21 @@ def _is_business_voice_media(message: Any) -> bool:
 def _register_telegram_handlers(app: Any, adapter: Any) -> None:
     from telegram.ext import ApplicationHandlerStop, BaseHandler
 
+    # A gateway serving several profiles connects its launch profile's adapter in no profile scope, where Hermes
+    # refuses every key read. Tasks and threads copy the context they start in, so entering is enough.
+    home = get_hermes_home()
+
+    def in_profile(callback: Callable[[Any, Any], Awaitable[None]]) -> Callable[[Any, Any], Awaitable[None]]:
+        async def scoped(update: Any, context: Any) -> None:
+            if not is_multiplex_active():
+                return await callback(update, context)
+            from gateway.run import _async_profile_runtime_scope
+
+            async with _async_profile_runtime_scope(home):
+                await callback(update, context)
+
+        return scoped
+
     async def on_business_update(update: Any, context: Any) -> None:
         if _is_own_bot_chat_update(update, context.bot):
             # The owner's DM with this bot, mirrored as a Business update: the
@@ -549,15 +574,24 @@ def _register_telegram_handlers(app: Any, adapter: Any) -> None:
                 return False
 
     _deletion_alerts.bind(adapter._bot)
-    app.add_handler(BusinessHandler(on_business_update, block=True), group=_RAW_HISTORY_HANDLER_GROUP)
-    app.add_handler(OwnerPanelHandler(on_owner_panel_update, block=True), group=_RAW_HISTORY_HANDLER_GROUP)
+    app.add_handler(BusinessHandler(in_profile(on_business_update), block=True), group=_RAW_HISTORY_HANDLER_GROUP)
     app.add_handler(
-        BusinessConnectionHandler(on_business_connection_update, block=True), group=_RAW_HISTORY_HANDLER_GROUP
+        OwnerPanelHandler(in_profile(on_owner_panel_update), block=True), group=_RAW_HISTORY_HANDLER_GROUP
     )
-    app.add_handler(GroupMediaHandler(on_group_media, block=True), group=_RAW_HISTORY_HANDLER_GROUP)
-    _history_support.start_startup_maintenance()
-    _dossier_support.ensure_worker_started()
-    _usage_stats.started()
+    app.add_handler(
+        BusinessConnectionHandler(in_profile(on_business_connection_update), block=True),
+        group=_RAW_HISTORY_HANDLER_GROUP,
+    )
+    app.add_handler(GroupMediaHandler(in_profile(on_group_media), block=True), group=_RAW_HISTORY_HANDLER_GROUP)
+    scope = contextlib.nullcontext()
+    if is_multiplex_active():
+        from gateway.run import _profile_runtime_scope
+
+        scope = _profile_runtime_scope(home, hydrate_secrets=False)
+    with scope:
+        _history_support.start_startup_maintenance()
+        _dossier_support.ensure_worker_started()
+        _usage_stats.started()
 
 
 def _get(obj: Any, name: str, default: Any = None) -> Any:

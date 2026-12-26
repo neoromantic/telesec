@@ -100,6 +100,7 @@ def install_secret_scope(secrets: dict[str, str]) -> ModuleType:
         return allowed.get(name, default)
 
     module.get_secret = get_secret
+    module.is_multiplex_active = lambda: False
     package.secret_scope = module
     sys.modules["agent.secret_scope"] = module
     return module
