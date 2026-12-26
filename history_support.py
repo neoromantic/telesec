@@ -51,6 +51,7 @@ logger = logging.getLogger(__name__)
 
 PLUGIN_NAME = "telesec"
 get_config = {}.get
+OWNER_CONFIG_KEY = "business_owner_id"
 # The 0.13 history scope. Since 0.14 chat_settings reads it only until it stores it as the old scope rule.
 HISTORY_CONNECTIONS_ENV = "TELESEC_HISTORY_CONNECTIONS"
 HISTORY_CHATS_ENV = "TELESEC_HISTORY_CHATS"
@@ -2864,6 +2865,16 @@ class BusinessDirection:
     direction: str  # "own" | "peer" | "unknown"
     owner_user_id: str | None
     reason: str
+
+
+def served_owner() -> str | None:
+    """The one Business owner Telesec serves (``business_owner_id``): None when unset, so every owner is served,
+    and "" when the value is not a user ID, which matches no owner."""
+    raw = get_config(OWNER_CONFIG_KEY, "")
+    value = "" if raw is None else str(raw).strip()
+    if not value:
+        return None
+    return value if re.fullmatch(r"[1-9][0-9]*", value) else ""
 
 
 def cached_business_owner(business_connection_id: Any) -> str | None:

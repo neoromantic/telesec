@@ -105,10 +105,14 @@ def manages_global(owner_user_id: Any, business_connection_id: Any) -> bool:
     can connect the bot, so only an owner of every connection the plugin knows may: private chats in history,
     stored contact dossiers, chats the persona read, recorded bindings, and this process's lookups and
     Business updates. Owners come from this process's lookups, then the transcription modes bindings; an
-    unknown owner, or a stored contact dossier whose connection is not among those, fails closed. Blocking."""
+    unknown owner, or a stored contact dossier whose connection is not among those, fails closed. With
+    ``business_owner_id`` set, only that owner may, whatever other connections left behind. Blocking."""
     owner = str(owner_user_id or "")
     if not owner or not business_connection_id:
         return False
+    served = _history.served_owner()
+    if served is not None:
+        return owner == served
     try:
         store = _modes.default_store()
         connections = {str(e["business_connection_id"]) for e in _ds.private_entries()

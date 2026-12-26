@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.21.0 - 2026-12-26
+
+- **Serve only one Business account.** Anyone with Telegram Business can connect your bot, and until now Telesec served every such account with your keys. Set the new optional `business_owner_id` to your numeric Telegram user ID, and only your account's connection is served. Another account gets no download, transcription, cleanup, history, dossier, stats, commands, panel, Settings, or alerts. When the owner of a connection cannot be found out, that message is not served and Telesec asks Telegram again at the next one; when the value is not a user ID, no Business account is served. The log gives the reason without IDs or message text. Listed groups are not affected. Without the setting nothing changes. [How to set it](README.md#serve-only-one-business-account) ([record](docs/VERIFY.md#one-business-account-only-2026-12-26)).
+
 ## 0.20.5 - 2026-12-26
 
 - Hermes 1.1 support: `requires_hermes` is now `>=0.21.6,<1.2.0`. Hermes 1.1.0 and 1.1.1 (the current stable release) refused to install or load Telesec because of the old `<1.1.0` bound. The newest Hermes checked is 1.1.1; newer 1.1.x patches are allowed but not checked. No code changes: a local Hermes 1.1.1 gateway ran Telesec with one made-up profile and with two, against a fake Telegram Bot API with synthetic data ([record](docs/VERIFY.md#hermes-111-local-gateway-check-2026-12-26)). It was not run against live Telegram. Hermes 1.1.0 was checked against its source only. [#118](https://github.com/neoromantic/telesec/issues/118) stays open.

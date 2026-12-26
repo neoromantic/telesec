@@ -429,7 +429,7 @@ Removing the plugin leaves its data under `$HERMES_HOME/data/telesec/`: history,
 
 ## Configuration
 
-All plugin variables are optional. Hermes Desktop's plugin settings form exposes `cleanup_style` and `agent_enable`; `group_chats` turns on [group transcription](#group-transcription) and has no variable. They are read through `ctx.get_config` under `plugins.entries.telesec.settings`; environment variables override the form. Settings are re-read when used. Restart the gateway after changing environment variables or these settings. Transcription, history, dossiers, and history retention have no variable or Desktop setting: they are set in [Settings](#settings) (`/telesec` or `hermes telesec settings set`), with no restart. On upgrade, an old `TELESEC_DISABLE`, `TELESEC_HISTORY_ENABLE`, Desktop `history_enable`, `TELESEC_DOSSIER_ENABLE`, Desktop `dossier_enable`, or `TELESEC_HISTORY_RETENTION_DAYS` value is moved into Settings once and then ignored.
+All plugin variables are optional. Hermes Desktop's plugin settings form exposes `cleanup_style` and `agent_enable`; `group_chats` turns on [group transcription](#group-transcription), and `business_owner_id` limits Telesec to [one Business account](#serve-only-one-business-account); these two have no variable. They are read through `ctx.get_config` under `plugins.entries.telesec.settings`; environment variables override the form. Settings are re-read when used. Restart the gateway after changing environment variables or these settings. Transcription, history, dossiers, and history retention have no variable or Desktop setting: they are set in [Settings](#settings) (`/telesec` or `hermes telesec settings set`), with no restart. On upgrade, an old `TELESEC_DISABLE`, `TELESEC_HISTORY_ENABLE`, Desktop `history_enable`, `TELESEC_DOSSIER_ENABLE`, Desktop `dossier_enable`, or `TELESEC_HISTORY_RETENTION_DAYS` value is moved into Settings once and then ignored.
 
 ```yaml
 plugins:
@@ -441,6 +441,28 @@ plugins:
 ```
 
 See the [Hermes plugin settings API](https://hermes-agent.nousresearch.com/docs/developer-guide/plugins#store-settings-and-runtime-state).
+
+### Serve only one Business account
+
+Anyone with Telegram Business can connect your bot to their own account. By default Telesec serves every account that does, with your speech-to-text and model keys. To serve only yours, set `business_owner_id` to your numeric Telegram user ID and restart the gateway:
+
+```yaml
+plugins:
+  entries:
+    telesec:
+      settings:
+        business_owner_id: 123456789
+```
+
+**Your ID** is the number you put in `TELEGRAM_ALLOWED_USERS` when you set up the Hermes bot. If you do not have it, message [@userinfobot](https://t.me/userinfobot) from the account that connects the bot. A username or a phone number does not work.
+
+**Another account's connection** gets nothing: no download, transcription, cleanup, history, dossier, stats, commands, panel, Settings, or alerts, and its Business updates do not reach the Hermes agent either. Telesec takes the owner from Telegram's record of the Business connection, not from who sent the message.
+
+- If Telegram does not tell who owns a connection, Telesec does not serve that message and writes the reason to the log. It asks again at the next message, so a failed request does not switch your account off. The skipped message is not transcribed later.
+- If the value is not a numeric user ID, no Business account is served, and the log says so. An empty value is the same as no setting.
+- What Telesec saved from other accounts before you set this stays on disk and is no longer updated. `hermes telesec history forget` [erases it](docs/HISTORY.md#erase-one-chat), one chat at a time.
+- After you set it, dossiers of your chats may wait for the first Business message on your account, because that is when Telesec learns which connection is yours.
+- Groups in `group_chats` work as before, for all their members.
 
 | Variable | Default | Meaning |
 |---|---:|---|
@@ -554,7 +576,7 @@ All four native PTB handlers use group `-100`, before Hermes's ordinary Telegram
 
 | Handler | Scope and propagation |
 |---|---|
-| `BusinessHandler` | Business messages, edits, and deletions. Captures history and routes transcription, then raises `ApplicationHandlerStop` unless unhandled agent routing is explicitly enabled. The owner's `/stats` and `/dossier` commands, the `/stats` card, and handled media always stop. |
+| `BusinessHandler` | Business messages, edits, and deletions. Captures history and routes transcription, then raises `ApplicationHandlerStop` unless unhandled agent routing is explicitly enabled. The owner's `/stats` and `/dossier` commands, the `/stats` card, and handled media always stop. So does everything from an account that [`business_owner_id`](#serve-only-one-business-account) leaves out, in this handler and the next two. |
 | `OwnerPanelHandler` | Manage Bot `/start bizChat…`, an exact `/telesec` in a private chat, and callback data starting with `tb:` only. Claimed panel actions raise `ApplicationHandlerStop`. |
 | `BusinessConnectionHandler` | Business connection updates only; records in-memory connection knowledge and lets core continue. |
 | `GroupMediaHandler` | A human member's voice note, round video, or audio in a group listed in `group_chats` (`message` updates only). Schedules the [group transcription](#group-transcription) and always raises `ApplicationHandlerStop`, so Hermes runs no STT of its own. |
@@ -674,6 +696,7 @@ hermes telesec feedback send --source agent --category friction --format json ".
 
 ## Known limitations
 
+- Without [`business_owner_id`](#serve-only-one-business-account), Telesec serves every Business account that connects the bot.
 - In a gateway that serves several profiles, each profile uses its own keys and data. Put its keys in its own `.env`: Hermes 0.21.6 to 0.22.2 ignore keys that are only in the gateway's environment there. `TELESEC_*` environment variables are shared by all profiles of the gateway.
 - Native Telegram handlers require Hermes's in-process plugin mode; `plugins.isolation: host` cannot pass the Telegram Application to this plugin.
 - STT calls Hermes's internal `tools.transcription_tools.transcribe_audio`. This produces a catalog warning. Hermes 1.0.8 added a public call for plugins, `ctx.media.transcribe`; Telesec does not use it yet, because older supported Hermes versions do not have it ([NousResearch/hermes-agent#142505](https://github.com/NousResearch/hermes-agent/issues/142505)). Hermes 0.23.6 moved the module ([NousResearch/hermes-agent#156570](https://github.com/NousResearch/hermes-agent/pull/156570)) and keeps the old name importable for pinned catalog plugins: the plugin guide of Hermes 1.1.1 says "supported through v1.2 and removed no earlier than v1.3.0". Telesec keeps the old name, because the new one is internal too. `requires_hermes` allows every Hermes below 1.2.0, but the newest one Telesec was checked on is 1.1.1: newer 1.1.x patches are allowed but not checked. If one of them drops the old name, Telesec stops transcribing on it until a new release. Tracked in [#118](https://github.com/neoromantic/telesec/issues/118); [submission notes](docs/CATALOG_SUBMISSION.md) explain the dependency.
@@ -686,7 +709,7 @@ hermes telesec feedback send --source agent --category friction --format json ".
 ## Failure behavior
 
 - Non-Telegram and non-Business events pass through untouched, except recordings in a group listed for [group transcription](#group-transcription). Generic documents and video in Business chats are consumed without transcription unless agent routing is explicitly enabled.
-- Media skipped by a chat's [transcription mode](#per-chat-transcription-modes) is claimed before download and posts nothing. A modes file that was never readable, unknown direction under `own`/`peer`, or a failed owner lookup on a connection with no recorded owner transcribe as usual.
+- Media skipped by a chat's [transcription mode](#per-chat-transcription-modes) is claimed before download and posts nothing. A modes file that was never readable, unknown direction under `own`/`peer`, or a failed owner lookup on a connection with no recorded owner transcribe as usual. With [`business_owner_id`](#serve-only-one-business-account) set, an unknown owner is not served at all.
 - A chat with [history off](#per-chat-history-and-dossier) records nothing, and so does a chat id that some owner paused while the owner of the update's connection is unknown. A chat the [old server scope](#moving-from-the-history-environment-variables) keeps out records nothing unless its owner turned it on, and an unknown owner counts as not. A `chat-settings.json` that was never readable pauses history and dossiers for every chat.
 - Disabled and pass-through modules do not consume the event's duplicate identity.
 - A module enable/route exception is logged and contained, and later modules still receive the event.
