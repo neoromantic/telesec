@@ -18,6 +18,18 @@ Group checks (`tests/test_group_media.py`, real PTB updates) must show that only
 
 Release check: deploy the tag to the maintainer's running Hermes gateway, restart it, check that the plugin's handlers are wired and the error log has no plugin lines, then run the [controlled live smoke](#controlled-live-smoke). A clean isolated `hermes plugins validate --install-deps` runs only when asked; the plugin may import only the standard library, PTB, and Hermes core dependencies, so a long-running gateway with extra packages cannot hide a missing one.
 
+## Several profiles in one gateway: 2026-12-26
+
+One real `hermes gateway run` with `gateway.multiplex_profiles: true` served two made-up profiles, the launch profile and a second one. Each had its own bot, listed group, STT key, and model key in its `.env`. Local fakes stood in for the Telegram Bot API, the ElevenLabs STT, and the cleanup model, and counted calls by key. Each profile got three voice notes: one in the group, one from a Business contact, and one from the Business owner. Hermes ran from each tag's source with its lockfile. Nothing reached Telegram or a real model.
+
+- **0.20.3 on Hermes 1.0.2: the failure.** All three recordings of the launch profile failed with `STT provider 'elevenlabs' configured but ELEVENLABS_API_KEY not set`. The second profile's three were transcribed and cleaned up with its own keys.
+- **0.20.3 on Hermes 0.21.6: a part of it.** All six were transcribed, each with its own profile's key, but the launch profile's cleanup failed with `UnscopedSecretError`.
+- **0.20.4 on Hermes 0.21.6, 0.23.1, 1.0.2, and 1.0.8: pass.** All six recordings were transcribed and cleaned up. Each fake got exactly three calls with each profile's key, and the log had no Telesec warnings.
+- **Keys only in the gateway's environment.** Hermes 1.0.2: pass, for the launch profile of the same gateway and for a gateway with one profile. Hermes 0.21.6: the launch profile's three recordings fail with 0.20.4, while 0.20.3 transcribed them (its cleanup failed). By their source, Hermes 0.21.6 to 0.22.2 build a profile's keys only from its files, and 0.22.3 and later add the environment for the launch profile. The keys belong in the profile's `.env`.
+- **No LLM permission: as documented.** Without the [LLM trust gate](../README.md#llm-trust-gate) settings, both profiles posted the raw transcript and logged `PluginLlmTrustError`.
+- **Automated.** `tests/test_profile_scope.py` runs two profiles in one process. It fails without the fix, when a handler uses the launch profile's keys for the second profile, and when background work starts outside the scope.
+- **Not covered.** Live Telegram, real STT and models, the owner panel's buttons, and dossier runs in a gateway with several profiles.
+
 ## Hermes version range check: 2026-12-23
 
 0.20.3 changes `requires_hermes` from `>=0.21.6,<=1.0.8` to `>=0.21.6,<1.1.0`. The plugin code is the same as in 0.20.2. The candidate was installed in a made-up profile with the real `hermes plugins install <repo> --ref <full SHA> --force --enable --yes-deps`. After each install, `hermes telesec settings` showed whether Hermes loads the plugin. Hermes ran from the 1.0.8 source.

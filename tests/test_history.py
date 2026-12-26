@@ -1776,8 +1776,8 @@ async def test_identical_pre_delete_message_outside_nearby_before_window_is_unex
     assert classifications[-1].get("replacement_message_id") is None
 
 
-def gateway_start(plugin) -> threading.Thread:
-    """Wire the Telegram handlers as Hermes does when the adapter connects; returns the maintenance thread."""
+def capture_maintenance_thread(connect) -> threading.Thread:
+    """Run ``connect``, which wires the Telegram handlers, and return the maintenance thread it started."""
     started = []
     start = threading.Thread.start
 
@@ -1787,9 +1787,14 @@ def gateway_start(plugin) -> threading.Thread:
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(threading.Thread, "start", record_start)
-        plugin._register_telegram_handlers(SimpleNamespace(add_handler=lambda handler, group: None),
-                                           SimpleNamespace(platform="telegram", _bot=FakeBot()))
+        connect()
     return next(thread for thread in started if thread.name == "telesec-history-maintenance")
+
+
+def gateway_start(plugin) -> threading.Thread:
+    """Wire the Telegram handlers as Hermes does when the adapter connects; returns the maintenance thread."""
+    return capture_maintenance_thread(lambda: plugin._register_telegram_handlers(
+        SimpleNamespace(add_handler=lambda handler, group: None), SimpleNamespace(platform="telegram", _bot=FakeBot())))
 
 
 @pytest.mark.asyncio
