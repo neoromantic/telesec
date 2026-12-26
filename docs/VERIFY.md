@@ -16,7 +16,22 @@ Native-handler checks must demonstrate that every Business message/edit/deletion
 
 Group checks (`tests/test_group_media.py`, real PTB updates) must show that only human members' recordings in a listed group are claimed and never reach Hermes core, that a request is handed off once and only after every transcript part was accepted (to a fake Hermes adapter at the `handle_message` boundary), that a passive transcript starts no task, that forum topics keep their thread, and that duplicates, restarts, the 20 MiB cap, and the two-at-once limit hold.
 
+One-account checks (`tests/test_business_owner.py`, real PTB updates) must show that with `business_owner_id` set a foreign Business connection causes no download, STT, model call, message, or file, that an unknown owner or an invalid value is not served and is logged without IDs, that a failed owner lookup does not outlast the next message, that listed groups still work, and that without the setting every connection is served.
+
 Release check: deploy the tag to the maintainer's running Hermes gateway, restart it, check that the plugin's handlers are wired and the error log has no plugin lines, then run the [controlled live smoke](#controlled-live-smoke). A clean isolated `hermes plugins validate --install-deps` runs only when asked; the plugin may import only the standard library, PTB, and Hermes core dependencies, so a long-running gateway with extra packages cannot hide a missing one.
+
+## One Business account only: 2026-12-26
+
+A real `hermes gateway run` on Hermes 1.1.1 with one made-up profile and one bot, which two made-up Business accounts had connected: the owner's and a foreign one. History and dossiers were on, and one group was listed. The plugin was the 0.21.0 candidate, installed with `hermes plugins install`. Local fakes stood in for the Telegram Bot API, the ElevenLabs STT, and the models, and counted every call. Each account sent voice notes from both sides, texts, `/stats`, the panel, and `/telesec`. The foreign one also sent a deletion, `/dossier`, and a panel button.
+
+- **No setting: both served, as before.** The foreign account got two transcripts with cleanup, the panel, Settings, and the stats card, and its chat was saved in history.
+- **`business_owner_id` set, as a number and as a quoted string: pass.** The foreign account caused one owner lookup and nothing else: no download, STT, or model call, and no message. No file under the Hermes home held its connection, user or chat ID, or its text, and neither did the logs. The owner's account got everything it gets without the setting.
+- **Failed owner lookup: pass.** After a restart, Telegram's answer about the owner's connection failed. That voice note was not served, and the log named the reason. The next one, with the lookup working, was transcribed.
+- **Invalid value (`@made_up`): pass.** Neither account was served. The log said that the value is not a Telegram user ID.
+- **Listed group: pass.** In every run, voice notes of a member and of the foreign account were transcribed.
+- **Setting added later: pass.** A profile that had served both got the setting and a restart. The foreign account's new text was not saved, and `dossier run` for its stored chat made no model call. The same command for the owner's chat did, after the first message on the owner's connection.
+- **Logs: pass.** The new lines had no IDs or message text, and there were no tracebacks.
+- **Not covered.** Live Telegram, real STT and models, and a finished dossier: the fake model's answer is not a valid dossier, so these runs show only whether it was asked.
 
 ## Hermes 1.1.1 local gateway check: 2026-12-26
 

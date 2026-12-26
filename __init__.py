@@ -438,6 +438,23 @@ def _is_business_voice_media(message: Any) -> bool:
     )
 
 
+_BAD_OWNER_ID = "%s: business_owner_id is not a Telegram user ID; no Business account is served"
+
+
+def _refuses_owner(owner_id: Any, reason: str = "owner_missing") -> bool:
+    """``business_owner_id`` is set and this Business owner is another one or unknown. Logs why, without IDs."""
+    served = _history_support.served_owner()
+    if served is None or (owner_id is not None and str(owner_id) == served):
+        return False
+    if not served:
+        logger.warning(_BAD_OWNER_ID, _PLUGIN_NAME)
+    elif owner_id is None:
+        logger.warning("%s: Business update not served: its owner is unknown (%s)", _PLUGIN_NAME, reason)
+    else:
+        logger.info("%s: Business update not served: business_owner_id names another account", _PLUGIN_NAME)
+    return True
+
+
 def _register_telegram_handlers(app: Any, adapter: Any) -> None:
     from telegram.ext import ApplicationHandlerStop, BaseHandler
 
@@ -461,6 +478,15 @@ def _register_telegram_handlers(app: Any, adapter: Any) -> None:
             # The owner's DM with this bot, mirrored as a Business update: the
             # ordinary update for the same message already reaches Hermes.
             raise ApplicationHandlerStop
+        if _history_support.served_owner() is not None:
+            connection = _usage_stats.update_connection(update)
+            owner, reason = await _history_support.resolve_business_owner(context.bot, connection)
+            if _refuses_owner(owner, reason):
+                raise ApplicationHandlerStop
+            # The dossier worker has no bot to ask, so after a restart it needs the binding.
+            store = _transcription_modes.default_store()
+            if store.connection_owner(connection) != owner:
+                await _bind_business_connection(store, connection, owner)
         try:
             _deletion_alerts.note_language(_get(getattr(update, "effective_message", None), "from_user"))
         except Exception as exc:  # noqa: BLE001 - bookkeeping must not break dispatch
@@ -531,6 +557,8 @@ def _register_telegram_handlers(app: Any, adapter: Any) -> None:
     async def on_owner_panel_update(update: Any, context: Any) -> None:
         # "Manage Bot" opens the owner's private chat with `/start bizChat<id>`;
         # the panel and its `tb:` buttons never reach the ordinary Hermes path.
+        if _refuses_owner(_get(getattr(update, "effective_user", None), "id")):
+            raise ApplicationHandlerStop
         claimed = _is_owner_panel_callback(update)
         try:
             _deletion_alerts.note_language(getattr(update, "effective_user", None))
@@ -548,7 +576,9 @@ def _register_telegram_handlers(app: Any, adapter: Any) -> None:
                 return False
 
     async def on_business_connection_update(update: Any, context: Any) -> None:
-        # Never claimed: core still sees the update.
+        if _refuses_owner(_get(_get(update.business_connection, "user"), "id")):
+            raise ApplicationHandlerStop
+        # Never claimed otherwise: core still sees the update.
         try:
             await _handle_business_connection_update(update)
         except Exception as exc:  # noqa: BLE001 - bookkeeping must not break dispatch
@@ -589,6 +619,8 @@ def _register_telegram_handlers(app: Any, adapter: Any) -> None:
 
         scope = _profile_runtime_scope(home, hydrate_secrets=False)
     with scope:
+        if _history_support.served_owner() == "":
+            logger.warning(_BAD_OWNER_ID, _PLUGIN_NAME)
         _history_support.start_startup_maintenance()
         _dossier_support.ensure_worker_started()
         _usage_stats.started()

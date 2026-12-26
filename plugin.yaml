@@ -1,6 +1,6 @@
 manifest_version: 2
 name: telesec
-version: 0.20.5
+version: 0.21.0
 description: "Telesec — Telegram Business secretary for Hermes."
 author: neoromantic
 license: MIT
@@ -13,4 +13,5 @@ provides_hooks:
 config_schema:
   cleanup_style: {type: str, default: conservative, choices: [conservative, enriched], description: "Voice transcript cleanup style."}
   agent_enable: {type: bool, default: false, description: "Pass unhandled Business updates to the Hermes agent."}
+  business_owner_id: {default: "", description: "Telegram user ID of the only Business account Telesec serves. Empty: every account that connects the bot."}
   group_chats: {type: list, default: [], description: "Telegram group chat IDs where Telesec transcribes voice notes, video notes and audio. Empty: off."}

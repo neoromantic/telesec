@@ -594,7 +594,8 @@ def _features(feature: str) -> tuple[str, ...]:
 def may_be_paused(business_connection_id: Any, chat_id: Any, feature: str) -> bool:
     """False when ``feature`` surely runs for this chat whoever its owner is: the fast path, no owner lookup."""
     snapshot = default_store().snapshot()
-    return (snapshot.blind or scope_keeps_out(snapshot, (business_connection_id,), chat_id)
+    return (snapshot.blind or _history.served_owner() is not None
+            or scope_keeps_out(snapshot, (business_connection_id,), chat_id)
             or any(str(chat_id) in snapshot.off[name] for name in _features(feature)))
 
 
@@ -609,9 +610,15 @@ def paused(business_connection_id: Any, chat_id: Any, feature: str, owner: Any =
 
 
 def pause_reason(business_connection_id: Any, chat_id: Any, feature: str, owner: Any = None) -> str | None:
-    """Why ``paused`` is True: "unreadable" (everything paused), "off" (Don't save or No dossier) or "scope"
-    (the old scope rule); None when ``feature`` runs for the chat."""
+    """Why ``paused`` is True: "owner" (``business_owner_id`` leaves the connection out), "unreadable" (everything
+    paused), "off" (Don't save or No dossier) or "scope" (the old scope rule); None when ``feature`` runs for the
+    chat."""
     features = _features(feature)
+    served = _history.served_owner()
+    if served is not None:
+        owner = owner if owner is not None else known_owner(business_connection_id)
+        if owner is None or str(owner) != served:
+            return "owner"
     snapshot = default_store().snapshot()
     if snapshot.blind:
         return "unreadable"

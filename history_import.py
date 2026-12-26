@@ -320,6 +320,8 @@ def run_import(path: Path, *, chat: str, connection: str | None = None, dry_run:
     business_connection_id, has_history = _resolve_connection(chat_id, connection)
     reason = _chat_settings.pause_reason(business_connection_id, chat_id, "history",
                                          owner=_chat_settings.cli_owner(business_connection_id, chat_id))
+    if reason == "owner":
+        raise ValueError(f"business_owner_id is set, and chat {chat_id} is not on that owner's Business connection")
     if reason == "scope":
         raise ValueError(f"the old history scope rule keeps chat {chat_id} out of history; turn history on for it "
                          f"first: 'hermes telesec chat set {chat_id} --history on'")
