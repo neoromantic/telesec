@@ -18,6 +18,21 @@ Group checks (`tests/test_group_media.py`, real PTB updates) must show that only
 
 Release check: deploy the tag to the maintainer's running Hermes gateway, restart it, check that the plugin's handlers are wired and the error log has no plugin lines, then run the [controlled live smoke](#controlled-live-smoke). A clean isolated `hermes plugins validate --install-deps` runs only when asked; the plugin may import only the standard library, PTB, and Hermes core dependencies, so a long-running gateway with extra packages cannot hide a missing one.
 
+## Hermes 1.1.1 local gateway check: 2026-12-26
+
+Hermes `v1.1.1` (`4f19896848cf7d09d934ec99c12f1c2e6c7de6ec`), the stable release since 2026-12-24, is the newest version checked. It ran from the tag's source with its lockfile (Python 3.14.7, PTB 22.8) as a real `hermes gateway run`: one gateway with `gateway.multiplex_profiles: true` and two made-up profiles, and one gateway with a single profile. Each profile had its own bot, Business connection, listed group, STT key, and model key. Local fakes stood in for the Telegram Bot API, the ElevenLabs STT, and the models, and counted calls by key. Nothing reached Telegram or a real model. The plugin code was 0.20.4 with only the bound changed.
+
+- **The old release does not install.** On 1.1.1, `hermes plugins install neoromantic/telesec --ref <0.20.4 SHA>` refuses it (`requires hermes >=0.21.6,<1.1.0, running 1.1.1`).
+- **Install and load: pass.** `hermes plugins install <repo> --ref <full SHA> --force --enable --yes-deps` put the candidate in every profile, and `hermes telesec settings` ran in each. `hermes plugins validate` passed; its warnings are the known private imports (the STT call and the two profile scope functions) and the scan's caution verdict.
+- **Business: pass.** The owner's voice note got its transcript in the caption, then the cleanup edit. The contact's voice note got a reply with the `business_connection_id`, then the same edit. A contact's text got no answer.
+- **Groups: pass.** A passive voice note and a passive round video each got one replying transcript and no agent turn. A voice note replying to a bot message and an audio file with `@bot` in its caption each got a standalone transcript and one agent turn, with the answer replying to the recording. Ordinary text with a mention got an ordinary answer.
+- **Two profiles: pass.** Every STT, cleanup, and agent call used the key of the profile whose bot got the update.
+- **Duplicates: pass.** Updates delivered again with the same `update_id` made no STT or model call. Group recordings delivered again in new updates were skipped too. A Business recording in a new update with the same message ID was transcribed again, as on earlier versions; Telegram does not send that.
+- **Restart: pass.** The gateway was stopped, one new group recording and one new Business recording per profile were queued, and it started again. It handled only the new ones, once each.
+- **Logs and files: pass.** The logs had no Telesec warnings and no tracebacks. Files under `data/telesec` stayed `0600`.
+- **Hermes 1.1.0** (`064c0c9df2d1df27a813b5978bcd11fd757dcb2d`) was checked against its source, not run. From 1.0.8 to 1.1.1 `transcribe_audio`, `_profile_runtime_scope`, and `_async_profile_runtime_scope` have the same code, and `tools.transcription_tools` still maps to `speech.transcription.transcriber`. The 1.1.1 plugin guide keeps that old name through v1.2 and removes it no earlier than v1.3.0.
+- **Not covered.** Live Telegram, real STT and models, history and deletion alerts, dossiers, feedback, the owner panel's buttons, and a plugin reload in a running gateway.
+
 ## Several profiles in one gateway: 2026-12-26
 
 One real `hermes gateway run` with `gateway.multiplex_profiles: true` served two made-up profiles, the launch profile and a second one. Each had its own bot, listed group, STT key, and model key in its `.env`. Local fakes stood in for the Telegram Bot API, the ElevenLabs STT, and the cleanup model, and counted calls by key. Each profile got three voice notes: one in the group, one from a Business contact, and one from the Business owner. Hermes ran from each tag's source with its lockfile. Nothing reached Telegram or a real model.

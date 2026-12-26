@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.20.5 - 2026-12-26
+
+- Hermes 1.1 support: `requires_hermes` is now `>=0.21.6,<1.2.0`. Hermes 1.1.0 and 1.1.1 (the current stable release) refused to install or load Telesec because of the old `<1.1.0` bound. The newest Hermes checked is 1.1.1; newer 1.1.x patches are allowed but not checked. No code changes: a local Hermes 1.1.1 gateway ran Telesec with one made-up profile and with two, against a fake Telegram Bot API with synthetic data ([record](docs/VERIFY.md#hermes-111-local-gateway-check-2026-12-26)). It was not run against live Telegram. Hermes 1.1.0 was checked against its source only. [#118](https://github.com/neoromantic/telesec/issues/118) stays open.
+
 ## 0.20.4 - 2026-12-26
 
 - Voice messages work in every profile of a gateway that serves several Hermes profiles (`gateway.multiplex_profiles`). In the gateway's launch profile, Telesec read the profile's keys outside its scope, where Hermes refuses them: on Hermes 1.0.2, group and Business recordings failed with `ELEVENLABS_API_KEY not set` although the key was in the profile's `.env`, and on Hermes 0.21.6 the transcript was posted but its cleanup failed with `UnscopedSecretError`. All Telegram handlers and the background history and dossier work now run in the scope of the profile whose bot got the update, so each profile uses only its own keys and data. Other profiles and single-profile gateways work as before.
