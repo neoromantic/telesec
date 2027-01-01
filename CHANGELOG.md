@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Speech-to-text on your own machine, without an API key.** Telesec now offers [TinyASR](https://pypi.org/project/tinyasr/) as a Hermes speech-to-text provider. Install its command, run `hermes config set stt.provider tinyasr`, and restart the gateway. It detects English, Russian, and Ukrainian by default; other models cover more languages. Nothing changes until you select it: an update keeps your speech-to-text settings. [How to set it up](README.md#local-speech-to-text-with-tinyasr) ([record](docs/VERIFY.md#tinyasr-speech-to-text-2027-01-01)).
+
 ## 0.21.0 - 2026-12-26
 
 - **Serve only one Business account.** Anyone with Telegram Business can connect your bot, and until now Telesec served every such account with your keys. Set the new optional `business_owner_id` to your numeric Telegram user ID, and only your account's connection is served. Another account gets no download, transcription, cleanup, history, dossier, stats, commands, panel, Settings, or alerts. When the owner of a connection cannot be found out, that message is not served and Telesec asks Telegram again at the next one; when the value is not a user ID, no Business account is served. The log gives the reason without IDs or message text. Listed groups are not affected. Without the setting nothing changes. [How to set it](README.md#serve-only-one-business-account) ([record](docs/VERIFY.md#one-business-account-only-2026-12-26)).
