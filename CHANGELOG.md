@@ -2,7 +2,10 @@
 
 ## Unreleased
 
+## 0.22.0 - 2027-01-02
+
 - **Speech-to-text on your own machine, without an API key.** Telesec now offers [TinyASR](https://pypi.org/project/tinyasr/) as a Hermes speech-to-text provider. Install its command, run `hermes config set stt.provider tinyasr`, and restart the gateway. It detects English, Russian, and Ukrainian by default; other models cover more languages. Nothing changes until you select it: an update keeps your speech-to-text settings. [How to set it up](README.md#local-speech-to-text-with-tinyasr) ([record](docs/VERIFY.md#tinyasr-speech-to-text-2027-01-01)).
+- The newest Hermes checked is now 1.1.2, in a local gateway against a fake Telegram Bot API, not live Telegram. `requires_hermes` stays `>=0.21.6,<1.2.0`.
 
 ## 0.21.0 - 2026-12-26
 
