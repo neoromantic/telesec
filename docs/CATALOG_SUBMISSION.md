@@ -40,7 +40,7 @@ readme: true
 known_issues:
   - Needs in-process plugin mode for native Telegram handlers.
   - Uses the undocumented host STT entrypoint tools.transcription_tools.transcribe_audio.
-  - requires_hermes allows Hermes below 1.2.0. The newest Hermes checked is 1.1.1; newer 1.1.x patches are allowed but not checked. NousResearch/hermes-agent#156570 moved that module in 0.23.6, and Hermes keeps the old name importable for pinned catalog plugins.
+  - requires_hermes allows Hermes below 1.2.0. The newest Hermes checked is 1.1.2; newer 1.1.x patches are allowed but not checked. NousResearch/hermes-agent#156570 moved that module in 0.23.6, and Hermes keeps the old name importable for pinned catalog plugins.
 capabilities:
   provides_tools: []
   provides_hooks:
@@ -103,7 +103,7 @@ The plugin security scanner uses `tools.plugin_guard.scan_plugin`, which applies
 
 The scanner findings are the disclosed local media processes, concurrency-test process, escaped control-character handling/test fixtures, documentation install commands, developer instruction files, and large illustration. No scan exclusions were added. The only admission warning is the STT import disclosed above.
 
-Minimum Hermes version: `0.21.6`, verified with the isolated minimum-version check. Upper bound: below `1.2.0`. Newest version checked: `1.1.1`, run in a local gateway against a fake Telegram Bot API, not live Telegram ([VERIFY](VERIFY.md#hermes-111-local-gateway-check-2026-12-26)); newer 1.1.x patches are allowed but not checked. The catalog entry must use the same `requires_hermes`, `version`, and full commit SHA as the release. Python runtime for validation: 3.14.5; PTB: 22.8. No new Python runtime dependencies are declared by the plugin.
+Minimum Hermes version: `0.21.6`, verified with the isolated minimum-version check. Upper bound: below `1.2.0`. Newest version checked: `1.1.2`, run in a local gateway against a fake Telegram Bot API, not live Telegram ([VERIFY](VERIFY.md#tinyasr-speech-to-text-2027-01-01)); newer 1.1.x patches are allowed but not checked. The catalog entry must use the same `requires_hermes`, `version`, and full commit SHA as the release. Python runtime for validation: 3.14.5; PTB: 22.8. No new Python runtime dependencies are declared by the plugin.
 
 ## For the next SHA bump
 
@@ -128,3 +128,4 @@ The text above describes the 0.10.1 submission. Since then, unreleased changes n
 - UI evidence: `settings.png`, `owner-panel.png`, and `owner-panel-erase.png` must be the 0.17 compact-switch captures before the entry points at 0.17.0 or later.
 - Group transcription (0.19.0): off until the operator lists group chat IDs in `group_chats`. In those groups the bot downloads human members' voice notes, round videos, and audio files, sends transcripts as ordinary bot messages (`sendMessage`, then `editMessageText` after cleanup), and keeps IDs and stages for 24 hours in `HERMES_HOME/data/telesec/group-media.json`. A request is passed to Hermes with `adapter.handle_message(MessageEvent)`, and the trigger settings are read through the Telegram adapter's private getters `_telegram_require_mention`, `_telegram_free_response_chats`, and `_telegram_is_free_response_topic`; both are disclosed as uses of the adapter, which the plugin docs ask plugins to treat as read-only. The description should no longer say Business only, and `known_issues` should name these adapter calls.
 - One Business account (0.21.0): the optional `business_owner_id` setting limits the plugin to the Business connections of one Telegram user ID. Without it the plugin serves every Business account that connects the bot; the entry's disclosure should say so.
+- TinyASR provider (0.22.0): the plugin registers one speech-to-text provider, `tinyasr`, with `ctx.register_transcription_provider`. Hermes uses it only when the operator sets `stt.provider: tinyasr`; the plugin never writes `stt` settings. When selected, it runs the separately installed `tinyasr` command (GPL-3.0-or-later, none of its code is included) as an argument list with no shell, so audio stays on the host. The command downloads its models on first use. The entry's disclosure should say so.

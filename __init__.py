@@ -101,6 +101,7 @@ from . import history_support as _history_support
 from . import owner_panel as _owner_panel
 from . import settings_panel as _settings_panel
 from . import stats_panel as _stats_panel
+from . import tinyasr_stt as _tinyasr_stt
 from . import transcription_modes as _transcription_modes
 from . import usage_stats as _usage_stats
 from .migration import migrate
@@ -3922,6 +3923,17 @@ def _register_agent_reference(ctx: Any) -> None:
         logger.warning("%s: system prompt section not registered (%s)", _PLUGIN_NAME, type(exc).__name__)
 
 
+def _register_tinyasr(ctx: Any) -> None:
+    """Offer TinyASR as a Hermes STT provider. Hermes uses it only when ``stt.provider`` names it."""
+    register_provider = getattr(ctx, "register_transcription_provider", None)
+    if not callable(register_provider):
+        return
+    try:
+        register_provider(_tinyasr_stt.build_provider())
+    except Exception as exc:  # noqa: BLE001 - plugin load must stay available
+        logger.warning("%s: TinyASR provider not registered (%s)", _PLUGIN_NAME, type(exc).__name__)
+
+
 def _register_dossier_task(ctx: Any) -> None:
     """Register the dossier model task ("hermes model" -> Telesec dossiers), so the writer needs no trust config.
 
@@ -4020,6 +4032,7 @@ def register(ctx: Any) -> None:
         "Tell the Telesec author what was missing, confusing or broken, including workarounds that worked.",
     )
     _register_agent_reference(ctx)
+    _register_tinyasr(ctx)
     on_unload = getattr(ctx, "on_unload", None)
     if callable(on_unload):
         on_unload(_dossier_panel.stop_background)

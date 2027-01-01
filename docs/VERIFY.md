@@ -20,6 +20,17 @@ One-account checks (`tests/test_business_owner.py`, real PTB updates) must show 
 
 Release check: deploy the tag to the maintainer's running Hermes gateway, restart it, check that the plugin's handlers are wired and the error log has no plugin lines, then run the [controlled live smoke](#controlled-live-smoke). A clean isolated `hermes plugins validate --install-deps` runs only when asked; the plugin may import only the standard library, PTB, and Hermes core dependencies, so a long-running gateway with extra packages cannot hide a missing one.
 
+## TinyASR speech-to-text: 2027-01-01
+
+A real `hermes gateway run` with `gateway.multiplex_profiles: true` and two made-up profiles, on Hermes 1.1.2 (`d8778557d325`) and again on 0.21.6, the oldest supported version. The Telegram Bot API, the models, and the ElevenLabs STT were local fakes that counted calls; `tinyasr` 0.3.0 was the real command. The recording was synthetic Russian speech with made-up text. Cleanup was off.
+
+- **Installed, nothing selected: pass.** Both profiles had `stt.provider: elevenlabs`. All their recordings went to the ElevenLabs fake, each with its own profile's key.
+- **One profile switched: pass.** After `hermes config set stt.provider tinyasr` and a restart, that profile's Business and group voice notes were posted in Russian and made no ElevenLabs call. The other profile still used ElevenLabs. One word ending in the text was wrong.
+- **Default language: pass.** `stt.language` was not set, so Hermes passed its default `en`; the Russian text still came out. `tinyasr --language ru` returned nothing for an English recording, so Telesec lets it detect the language.
+- **Command outside `PATH`: pass.** It was only in `~/.local/bin`, which was not on the gateway's `PATH`. The models were downloaded during the first recording.
+- **Installer scan.** Hermes 1.1.2 installs the plugin with the usual caution verdict. Hermes 0.21.6 blocks the install because of the public analytics key in `telemetry.py`; it does the same for 0.21.0 without this change. The scan was turned off for the 0.21.6 run.
+- **Not covered.** Live Telegram, other languages and models, recognition quality, Linux, and Windows.
+
 ## One Business account only: 2026-12-26
 
 A real `hermes gateway run` on Hermes 1.1.1 with one made-up profile and one bot, which two made-up Business accounts had connected: the owner's and a foreign one. History and dossiers were on, and one group was listed. The plugin was the 0.21.0 candidate, installed with `hermes plugins install`. Local fakes stood in for the Telegram Bot API, the ElevenLabs STT, and the models, and counted every call. Each account sent voice notes from both sides, texts, `/stats`, the panel, and `/telesec`. The foreign one also sent a deletion, `/dossier`, and a panel button.
